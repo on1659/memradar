@@ -10,6 +10,23 @@ export interface ProductUpdate {
 
 export const productUpdates: ProductUpdate[] = [
   {
+    id: '2026-12-19-gemini-source',
+    version: 'v4.5.0',
+    date: '2026-12-19',
+    title: 'Gemini 추가 — Claude · Codex · Gemini를 한 화면에서',
+    summary:
+      '이제 Gemini와 나눈 대화도 Claude, Codex와 나란히 볼 수 있어요. Antigravity 앱, Antigravity CLI, Gemini CLI의 기록을 자동으로 찾아 "Gemini"로 묶어 보여 줍니다. 목록 필터를 바꿔도 예전 세션이 남아 있던 문제도 고쳤어요.',
+    highlights: [
+      'Antigravity 앱 · Antigravity CLI · Gemini CLI 대화를 자동으로 찾아 표시',
+      '목록 필터, 토큰, 비용, 검색, 리플레이, 코드 리포트에 Gemini 포함',
+      '내 AI 유형 카드 — Gemini도 따로 판정',
+      '세션 화면 — Antigravity CLI와 Gemini CLI 대화에 이어하기 명령 표시',
+      '웹 — .gemini 폴더를 올리면 대화 기록만 골라 읽음',
+      '필터를 바꿔도 다른 AI의 세션이 목록에 남던 문제 수정',
+    ],
+    category: 'dashboard',
+  },
+  {
     id: '2026-11-26-loading-session-count-type-card-center',
     version: 'v4.4.1',
     date: '2026-11-26',
