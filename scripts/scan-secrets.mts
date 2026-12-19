@@ -3,8 +3,8 @@
 /**
  * memradar secret scan — 로컬 세션 로그 시크릿 전수 스캔 (운영 보안 도구)
  *
- * `~/.claude/projects`(메인 + subagents/ + tool-results/) 와 `~/.codex/sessions`
- * 전체를 줄 단위로 훑어, 평문으로 남은 실제 자격증명 유출만 추려 트리아지 리포트를 낸다.
+ * `~/.claude/projects`(메인 + subagents/ + tool-results/) · `~/.codex/sessions` ·
+ * `~/.gemini`(Antigravity brain/ + Gemini CLI tmp/) 전체를 줄 단위로 훑어, 평문으로 남은 실제 자격증명 유출만 추려 트리아지 리포트를 낸다.
  * secret-leak-remediation-goaldoc.md §G2 산출물.
  *
  * 안전 원칙 (절대):
@@ -15,8 +15,8 @@
  *   - 패턴 재구현 금지 — maskSecrets(line, { detailed: true }) 의 매치값으로 분류만 한다.
  *
  * 사용:
- *   npx tsx scripts/scan-secrets.mts [--codex-only] [--claude-only] [--no-report]
- *   (env override: MEMRADAR_PROJECTS_DIR, MEMRADAR_CODEX_DIR — cli/index.mjs 와 동일)
+ *   npx tsx scripts/scan-secrets.mts [--codex-only] [--claude-only] [--gemini-only] [--no-report]
+ *   (env override: MEMRADAR_PROJECTS_DIR, MEMRADAR_CODEX_DIR, MEMRADAR_GEMINI_DIR — cli/index.mjs 와 동일)
  *
  * 출력:
  *   콘솔 요약(원문 0) + docs/secret-scan-report-{YYYY-MM-DD}.json (동일날짜 재실행 시 -HHmm)
@@ -36,7 +36,7 @@ export type Confidence = 'high' | 'low'
 
 export interface ScanEntry {
   project: string
-  sessionFile: string // 홈 기준 상대 표기 (~/.claude/... | ~/.codex/...)
+  sessionFile: string // 홈 기준 상대 표기 (~/.claude/... | ~/.codex/... | ~/.gemini/...)
   lineNo: number
   kind: string
   length: number
@@ -97,13 +97,23 @@ function getLogRoots(): Array<{ source: string; dir: string }> {
   const codexDir = process.env.MEMRADAR_CODEX_DIR || (
     process.env.MEMRADAR_PROJECTS_DIR ? '' : path.join(os.homedir(), '.codex', 'sessions')
   )
+  const geminiDir = process.env.MEMRADAR_GEMINI_DIR || (
+    process.env.MEMRADAR_PROJECTS_DIR ? '' : path.join(os.homedir(), '.gemini')
+  )
   return [
     { source: 'claude', dir: claudeDir },
     ...(codexDir ? [{ source: 'codex', dir: codexDir }] : []),
+    // ~/.gemini 전체가 아니라 대화가 쌓이는 폴더만 — 로그인 토큰 파일은 열지 않는다
+    ...(geminiDir
+      ? [['antigravity', 'brain'], ['antigravity-cli', 'brain'], ['tmp']].map((sub) => ({
+          source: 'gemini',
+          dir: path.join(geminiDir, ...sub),
+        }))
+      : []),
   ].filter((e) => e.dir && fs.existsSync(e.dir))
 }
 
-// 스캔 대상: .jsonl(메인 + subagents/agent-*) + .txt(tool-results/).
+// 스캔 대상: .jsonl(메인 + subagents/agent-*) + .txt(tool-results/) + session-*.json(Gemini CLI 구형).
 // 제외: memory/ 디렉터리, *.meta.json, sessions-index.json (시크릿 가능성 낮음·범위 최소).
 // 주의: cli/index.mjs 의 findJsonlFiles 는 subagents 를 의도적으로 스킵하지만,
 //       전수 스캔은 정반대로 subagents/tool-results 를 포함해야 한다 → 전용 워커.
@@ -122,7 +132,7 @@ function collectFiles(dir: string, out: string[] = []): string[] {
       if (!SKIP_DIRS.has(entry.name)) collectFiles(full, out)
     } else if (entry.isFile()) {
       if (entry.name === 'sessions-index.json' || entry.name.endsWith('.meta.json')) continue
-      if (entry.name.endsWith('.jsonl') || entry.name.endsWith('.txt')) out.push(full)
+      if (/\.(?:jsonl|txt)$|^session-.*\.json$/.test(entry.name)) out.push(full)
     }
   }
   return out
@@ -181,7 +191,7 @@ function toRelative(filePath: string): string {
   return filePath.startsWith(home) ? '~' + filePath.slice(home.length).replace(/\\/g, '/') : filePath
 }
 
-// 프로젝트 슬러그: ~/.claude/projects/<slug>/... → slug, codex → 'codex'.
+// 프로젝트 슬러그: ~/.claude/projects/<slug>/... → slug, codex → 'codex', gemini → 'gemini'.
 function projectOf(filePath: string, source: string): string {
   if (source === 'codex') return 'codex'
   const norm = filePath.replace(/\\/g, '/')
@@ -248,17 +258,19 @@ function reportPath(projectRoot: string): string {
 interface ScanArgs {
   claudeOnly: boolean
   codexOnly: boolean
+  geminiOnly: boolean
   noReport: boolean
 }
 
 function parseArgs(argv: string[]): ScanArgs {
-  const a: ScanArgs = { claudeOnly: false, codexOnly: false, noReport: false }
+  const a: ScanArgs = { claudeOnly: false, codexOnly: false, geminiOnly: false, noReport: false }
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
-      console.log('Usage: npx tsx scripts/scan-secrets.mts [--claude-only] [--codex-only] [--no-report]')
+      console.log('Usage: npx tsx scripts/scan-secrets.mts [--claude-only] [--codex-only] [--gemini-only] [--no-report]')
       process.exit(0)
     } else if (arg === '--claude-only') a.claudeOnly = true
     else if (arg === '--codex-only') a.codexOnly = true
+    else if (arg === '--gemini-only') a.geminiOnly = true
     else if (arg === '--no-report') a.noReport = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
@@ -270,9 +282,10 @@ export async function main(argv: string[], projectRoot: string): Promise<void> {
   let roots = getLogRoots()
   if (args.claudeOnly) roots = roots.filter((r) => r.source === 'claude')
   if (args.codexOnly) roots = roots.filter((r) => r.source === 'codex')
+  if (args.geminiOnly) roots = roots.filter((r) => r.source === 'gemini')
 
   if (roots.length === 0) {
-    console.log('  스캔할 로그 루트를 찾지 못했어요. (~/.claude/projects, ~/.codex/sessions)')
+    console.log('  스캔할 로그 루트를 찾지 못했어요. (~/.claude/projects, ~/.codex/sessions, ~/.gemini)')
     return
   }
 

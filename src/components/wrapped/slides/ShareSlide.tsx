@@ -6,11 +6,12 @@ import { SlideLayout, FadeInText } from './SlideLayout'
 import { shortModelName } from '../../../lib/modelNames'
 import type { PersonalityResult, AxisKey } from '../../../lib/personality'
 import { TYPE16_POLES, type CollabType16 } from '../../../lib/collabType16'
+import { SOURCE_NAME } from '../../../lib/sources'
 import { getSourceColor } from '../../../lib/tokenPricing'
 import type { Stats } from '../../../types'
 import { PERSONALITY_ICONS } from '../../../icons'
 import { useI18n } from '../../../i18n'
-import { POLE_LABEL, SOURCE_NAME, type16Nickname } from '../../collabType16Copy'
+import { POLE_LABEL, type16Nickname } from '../../collabType16Copy'
 
 interface Props {
   personality: PersonalityResult

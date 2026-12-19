@@ -2,9 +2,12 @@ import type { Provider } from './types'
 import type { Session } from '../types'
 import { claudeProvider } from './claude'
 import { codexProvider } from './codex'
+import { geminiProvider } from './gemini'
 
 const providers: Provider[] = [
   codexProvider,
+  // Gemini CLI 로그에도 "sessionId" 가 있어 Claude 보다 먼저 판별한다
+  geminiProvider,
   claudeProvider,
 ]
 

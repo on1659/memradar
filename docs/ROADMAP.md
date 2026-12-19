@@ -63,7 +63,7 @@
 
 | # | 항목 | 설명 | 상태 |
 |---|---|---|---|
-| 3.1 | 멀티 Provider | Gemini CLI, Cursor, Copilot, Aider 등 | ⬜ |
+| 3.1 | 멀티 Provider | Gemini(Antigravity 앱·CLI, Gemini CLI) ✅, Cursor·Copilot·Aider 등 ⬜ | 🚧 |
 | 3.2 | AI 인사이트 | BYOK(Bring Your Own Key) 기반 세션 요약·패턴 분석 | ⬜ |
 | 3.3 | 공유 리포트 | 자체 포함 HTML 리포트 내보내기 | ⬜ |
 | 3.4 | File System Access API | 드래그 없이 폴더 연결 (Chromium 계열) | ⬜ |

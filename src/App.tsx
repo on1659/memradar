@@ -286,6 +286,7 @@ function App() {
     return (
       <SessionView
         session={view.session}
+        theme={themeProps.theme}
         onBack={() => navigate({ type: 'dashboard' })}
         onReplay={() => navigate({ type: 'replay', session: view.session })}
         highlightMessageIndex={view.highlightMessageIndex}

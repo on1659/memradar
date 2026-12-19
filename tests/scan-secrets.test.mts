@@ -2,12 +2,16 @@
 /* eslint-disable no-console */
 /**
  * scan-secrets 분류기 테스트 — 순수 함수만 (classify, shannonEntropy).
- * main()/파일워킹은 실로그 의존이라 테스트하지 않는다 (읽기 전용·로컬).
+ * main()/파일워킹은 실로그 의존이라 테스트하지 않는다 (읽기 전용·로컬) —
+ * 예외로 gemini 루트는 임시 폴더로 어떤 파일을 여는지만 본다.
  *
  * 실행: npx tsx tests/scan-secrets.test.mts
  */
 import assert from 'node:assert/strict'
-import { classify, shannonEntropy, dedupe, type ScanEntry } from '../scripts/scan-secrets.mts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { classify, shannonEntropy, dedupe, main, type ScanEntry } from '../scripts/scan-secrets.mts'
 
 let passed = 0
 let failed = 0
@@ -97,6 +101,36 @@ test('credential/bearer 는 low-confidence', () => {
   assert.equal(dedupe([entry({ kind: 'credential' })])[0].confidence, 'low')
   assert.equal(dedupe([entry({ kind: 'bearer-token' })])[0].confidence, 'low')
 })
+
+section('gemini 루트')
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memradar-scan-gemini-'))
+  const put = (rel: string) => {
+    const file = path.join(dir, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, 'plain text without any secret\n')
+  }
+  put('antigravity-cli/brain/a/.system_generated/logs/transcript_full.jsonl')
+  put('tmp/p/chats/session-1.json')
+  put('tmp/p/chats/parent/sub.jsonl')
+  put('antigravity-cli/antigravity-oauth-token') // 대화 폴더 밖 — 열지 않는다
+  put('antigravity-cli/other.jsonl')
+  process.env.MEMRADAR_GEMINI_DIR = dir
+  const lines: string[] = []
+  const log = console.log
+  console.log = (...args: unknown[]) => { lines.push(args.join(' ')) }
+  try {
+    await main(['--gemini-only', '--no-report'], dir)
+  } finally {
+    console.log = log
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  test('--gemini-only 는 Antigravity brain/ 과 Gemini CLI tmp/ 만 훑는다', () => {
+    const out = lines.join('\n')
+    assert.match(out, /Roots: +gemini, gemini\n/)
+    assert.match(out, /Files: +3\n/)
+  })
+}
 
 console.log(`\n=== ${passed} passed, ${failed} failed ===`)
 if (failed > 0) process.exit(1)

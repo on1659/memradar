@@ -11,6 +11,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, Check, Copy, FolderOpen, Shield, Terminal, Wifi } from 'lucide-react'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { useTheme } from './theme'
+import { isSessionLogName, selectSessionFiles } from '../lib/sessionFiles'
+import { SESSION_SOURCES, SOURCE_NAME } from '../lib/sources'
+import { sessionFileNameFromPath } from '../../cli/lib/geminiParse.mjs'
+import type { SessionSource } from '../types'
 
 interface DropZoneProps {
   onFilesLoaded: (files: { name: string; content: string }[]) => void
@@ -30,7 +34,7 @@ const QUICK_STEPS = [
   },
   {
     title: '명령어 실행',
-    body: '`npx memradar` 한 줄이면 Claude와 Codex 로그를 함께 찾습니다.',
+    body: '`npx memradar` 한 줄이면 Claude·Codex·Gemini 로그를 함께 찾습니다.',
   },
   {
     title: '바로 분석 보기',
@@ -38,17 +42,12 @@ const QUICK_STEPS = [
   },
 ]
 
-const GUIDE_OPTIONS = [
-  { id: 'claude', label: 'Claude' },
-  { id: 'codex', label: 'Codex' },
-] as const
-
 export function DropZone({ onFilesLoaded }: DropZoneProps) {
   const [isDragging, setIsDragging] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [fileCount, setFileCount] = useState(0)
-  const [guideSource, setGuideSource] = useState<'claude' | 'codex'>('claude')
+  const [guideSource, setGuideSource] = useState<SessionSource>('claude')
   const folderInputRef = useRef<HTMLInputElement>(null)
   const themeProps = useTheme()
 
@@ -66,26 +65,25 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
       setFileCount(0)
 
       const files: { name: string; content: string }[] = []
-      const candidates = Array.isArray(fileList)
+      const candidates: CandidateFile[] = Array.isArray(fileList)
         ? fileList
         : Array.from(fileList, (file) => ({
             file,
             relativePath: file.webkitRelativePath,
           }))
 
-      for (const candidate of candidates) {
-        if (isSessionLogJsonl(candidate.file, candidate.relativePath)) {
-          const content = await candidate.file.text()
-          files.push({ name: candidate.file.name, content })
-          setFileCount(files.length)
-        }
+      for (const candidate of selectSessionFiles(candidates)) {
+        const content = await candidate.file.text()
+        // Antigravity 는 파일 이름이 모두 같아 경로의 대화 ID 를 이름으로 쓴다
+        files.push({ name: sessionFileNameFromPath(candidate.relativePath || candidate.file.name), content })
+        setFileCount(files.length)
       }
 
       if (files.length > 0) {
         onFilesLoaded(files)
       } else {
         setError(
-          `${candidates.length}개 항목을 확인했지만 Claude 또는 Codex 세션 파일을 찾지 못했습니다. \`.claude\` 또는 \`.codex\` 폴더를 통째로 선택해 주세요.`
+          `${candidates.length}개 항목을 확인했지만 Claude·Codex·Gemini 세션 파일을 찾지 못했습니다. \`.claude\`, \`.codex\`, \`.gemini\` 중 한 폴더를 통째로 선택해 주세요.`
         )
       }
 
@@ -146,10 +144,16 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
         pickerDescription: '`.claude` 폴더를 통째로 선택하면 세션 파일을 자동으로 찾습니다.',
         note: '`.claude` 폴더를 선택하면 `projects` 아래 세션만 골라서 사용하고, `subagents` 같은 보조 폴더는 건너뜁니다.',
       }
-    : {
+    : guideSource === 'codex'
+    ? {
         path: isWin ? 'C:\\Users\\{username}\\.codex' : '~/.codex',
         pickerDescription: '`.codex` 폴더를 통째로 선택하면 세션 파일을 자동으로 찾습니다.',
         note: '`.codex` 폴더를 선택하면 `sessions` 아래 로그만 사용합니다. 설정/캐시 파일은 무시됩니다.',
+      }
+    : {
+        path: isWin ? 'C:\\Users\\{username}\\.gemini' : '~/.gemini',
+        pickerDescription: '`.gemini` 폴더를 통째로 선택하면 세션 파일을 자동으로 찾습니다.',
+        note: '`.gemini` 폴더를 선택하면 Antigravity와 Gemini CLI의 대화 기록만 사용합니다. 설정/토큰 파일은 읽지 않습니다.',
       }
 
   return (
@@ -178,10 +182,10 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
           </h1>
           <p className="mx-auto max-w-2xl text-base leading-7 text-text sm:text-lg lg:mx-0">
             첫 화면에서는 가장 빠른 시작 방법을 먼저 보여주고, 폴더 연결은 필요할 때만 쓰는 보조 방식으로 정리했습니다.
-            기본 실행은 Claude와 Codex 로그를 함께 찾고, 수동 연결은 둘 중 하나만 골라도 됩니다.
+            기본 실행은 Claude·Codex·Gemini 로그를 함께 찾고, 수동 연결은 셋 중 하나만 골라도 됩니다.
           </p>
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-text/70 lg:mx-0">
-            모바일에서는 확인이 어렵고, Claude나 Codex를 실제로 사용하는 PC에서만 바로 불러와 볼 수 있습니다.
+            모바일에서는 확인이 어렵고, Claude·Codex·Gemini를 실제로 사용하는 PC에서만 바로 불러와 볼 수 있습니다.
           </p>
         </motion.div>
 
@@ -233,7 +237,7 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
               <div>
                 <p className="text-sm font-semibold text-text-bright">로컬 실행</p>
                 <p className="mt-1 text-sm leading-6 text-text">
-                  세션 데이터는 현재 PC에서만 읽습니다. 모바일보다는 Claude나 Codex를 쓰는 PC에서 확인하는 흐름에 맞춰져 있습니다.
+                  세션 데이터는 현재 PC에서만 읽습니다. 모바일보다는 Claude·Codex·Gemini를 쓰는 PC에서 확인하는 흐름에 맞춰져 있습니다.
                 </p>
               </div>
             </div>
@@ -309,20 +313,20 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
                   <p className="text-sm font-semibold text-accent">보조 방식</p>
                   <h3 className="mt-1 text-xl font-semibold text-text-bright">직접 폴더 연결</h3>
                   <p className="mt-2 text-sm leading-6 text-text">
-                    웹에서는 Claude와 Codex 폴더를 각각 넣어야 합니다.
-                    <code className="text-accent/80">npx memradar</code>를 쓰면 둘 다 한 번에 자동으로 찾아줘요.
+                    웹에서는 Claude·Codex·Gemini 폴더를 각각 넣어야 합니다.
+                    <code className="text-accent/80">npx memradar</code>를 쓰면 셋 다 한 번에 자동으로 찾아줘요.
                   </p>
                 </div>
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                {GUIDE_OPTIONS.map((option) => (
+                {SESSION_SOURCES.map((source) => (
                   <button
-                    key={option.id}
+                    key={source}
                     type="button"
-                    onClick={() => setGuideSource(option.id)}
+                    onClick={() => setGuideSource(source)}
                     className="rounded-full border px-3 py-1 text-xs font-medium transition-all"
-                    style={guideSource === option.id
+                    style={guideSource === source
                       ? {
                           color: 'var(--color-text-bright)',
                           borderColor: 'var(--color-border)',
@@ -330,7 +334,7 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
                         }
                       : undefined}
                   >
-                    {option.label}
+                    {SOURCE_NAME[source]}
                   </button>
                 ))}
               </div>
@@ -419,7 +423,7 @@ export function DropZone({ onFilesLoaded }: DropZoneProps) {
               <ul className="mt-3 space-y-3 text-sm leading-6 text-text">
                 <li>처음 들어온 사람이 해야 할 행동이 하나로 보이게 정리했습니다.</li>
                 <li>명령어를 작은 코드칩이 아니라 크게 선택 가능한 입력창으로 바꿨습니다.</li>
-                <li>폴더 연결은 필요할 때만 여는 보조 흐름으로 내렸고, Claude와 Codex 둘 다 지원하도록 안내를 맞췄습니다.</li>
+                <li>폴더 연결은 필요할 때만 여는 보조 흐름으로 내렸고, Claude·Codex·Gemini 셋 다 지원하도록 안내를 맞췄습니다.</li>
               </ul>
               <div className="mt-4 flex items-center gap-3 text-xs text-text/55">
                 <a href="https://radarlog.kr" target="_blank" rel="noreferrer" className="underline-offset-3 transition-colors hover:text-text-bright hover:underline">dev.blog</a>
@@ -532,32 +536,11 @@ function CopyCommand({ command }: { command: string }) {
       </div>
 
       <p className="mt-3 text-sm leading-6 text-white/72">
-        그대로 붙여넣고 Enter를 누르면 Claude는 <code className="text-accent">.claude</code>, Codex는 <code className="text-accent">.codex</code> 아래 로그를 같이 찾아서 분석 화면을 엽니다.
+        그대로 붙여넣고 Enter를 누르면 Claude는 <code className="text-accent">.claude</code>, Codex는 <code className="text-accent">.codex</code>, Gemini는 <code className="text-accent">.gemini</code> 아래 로그를 같이 찾아서 분석 화면을 엽니다.
         실행이 안 되면 <a href="https://github.com/on1659/memradar#설치-가이드" target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 hover:text-accent-bright">설치 가이드</a>를 참고하세요.
       </p>
     </div>
   )
-}
-
-function normalizeRelativePath(relativePath?: string) {
-  return (relativePath || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase()
-}
-
-function isSessionLogJsonl(file: File, relativePath?: string) {
-  if (!file.name.endsWith('.jsonl')) return false
-
-  const normalizedPath = normalizeRelativePath(relativePath)
-  if (!normalizedPath) return true
-  if (normalizedPath.includes('/subagents/')) return false
-
-  const segments = normalizedPath.split('/').filter(Boolean)
-  const firstSegment = segments[0]
-  if (segments.includes('projects') || segments.includes('sessions')) return true
-  if (firstSegment === '.claude' || firstSegment === 'claude' || firstSegment === '.codex' || firstSegment === 'codex') {
-    return false
-  }
-
-  return true
 }
 
 async function readDirectory(
@@ -576,7 +559,7 @@ async function readDirectory(
     for (const entry of entries) {
       const entryPath = currentPath ? `${currentPath}/${entry.name}` : entry.name
 
-      if (entry.isFile && entry.name.endsWith('.jsonl')) {
+      if (entry.isFile && isSessionLogName(entry.name)) {
         const file = await new Promise<File>((resolve) =>
           (entry as FileSystemFileEntry).file(resolve)
         )

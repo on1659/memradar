@@ -63,6 +63,7 @@ import { cleanClaudeText } from '../lib/cleanClaudeText'
 import { maskSecrets } from '../lib/secretMask'
 import { buildModelIntensity, type ModelIntensity } from '../lib/modelIntensity'
 import { buildAuthorshipRatio } from '../lib/authorshipRatio'
+import { SESSION_SOURCES, SOURCE_NAME } from '../lib/sources'
 import { calculateSessionCost, calculateSourceCost, getSourceColor, getTokenTotals } from '../lib/tokenPricing'
 import { GrowthCoaching } from './growth/GrowthCoaching'
 import { UsageCoaching } from './growth/UsageCoaching'
@@ -82,7 +83,7 @@ import { analyzeLanguages, type LanguageScore } from '../lib/languageProfile'
 
 export interface DashboardFilters {
   sessionFilter: string
-  sessionSourceFilter: 'all' | 'claude' | 'codex'
+  sessionSourceFilter: 'all' | SessionSource
   sessionSort: 'date' | 'date-asc' | 'tokens' | 'tokens-asc'
   dateFrom: string
   dateTo: string
@@ -1357,7 +1358,7 @@ export function Dashboard({
   const personality = useMemo(() => computePersonality(sessions, stats), [sessions, stats])
   const collabTypes16 = useMemo(
     () =>
-      (['claude', 'codex'] as const)
+      SESSION_SOURCES
         .map((source) => buildCollabType16(sessions, source))
         .filter((result): result is CollabType16 => result !== null),
     [sessions]
@@ -1366,7 +1367,7 @@ export function Dashboard({
   const [sessionFilterLocal, setSessionFilterLocal] = useState(filters?.sessionFilter ?? '')
   const [dateFromLocal, setDateFromLocal] = useState(filters?.dateFrom ?? '')
   const [dateToLocal, setDateToLocal] = useState(filters?.dateTo ?? '')
-  const [sessionSourceFilterLocal, setSessionSourceFilterLocal] = useState<'all' | 'claude' | 'codex'>(filters?.sessionSourceFilter ?? 'all')
+  const [sessionSourceFilterLocal, setSessionSourceFilterLocal] = useState<'all' | SessionSource>(filters?.sessionSourceFilter ?? 'all')
   const [sessionSortLocal, setSessionSortLocal] = useState<'date' | 'date-asc' | 'tokens' | 'tokens-asc'>(filters?.sessionSort ?? 'date')
   const [storyDayLocal, setStoryDayLocal] = useState(filters?.storyDay ?? '')
 
@@ -1380,7 +1381,7 @@ export function Dashboard({
   const setSessionFilter = (v: string) => { setSessionFilterLocal(v); onFiltersChange?.({ sessionFilter: v, dateFrom, dateTo, sessionSourceFilter, sessionSort, storyDay }) }
   const setDateFrom = (v: string) => { setDateFromLocal(v); onFiltersChange?.({ sessionFilter, dateFrom: v, dateTo, sessionSourceFilter, sessionSort, storyDay }) }
   const setDateTo = (v: string) => { setDateToLocal(v); onFiltersChange?.({ sessionFilter, dateFrom, dateTo: v, sessionSourceFilter, sessionSort, storyDay }) }
-  const setSessionSourceFilter = (v: 'all' | 'claude' | 'codex') => { setSessionSourceFilterLocal(v); onFiltersChange?.({ sessionFilter, dateFrom, dateTo, sessionSourceFilter: v, sessionSort, storyDay }) }
+  const setSessionSourceFilter = (v: 'all' | SessionSource) => { setSessionSourceFilterLocal(v); onFiltersChange?.({ sessionFilter, dateFrom, dateTo, sessionSourceFilter: v, sessionSort, storyDay }) }
   const setSessionSort = (v: 'date' | 'date-asc' | 'tokens' | 'tokens-asc') => { setSessionSortLocal(v); onFiltersChange?.({ sessionFilter, dateFrom, dateTo, sessionSourceFilter, sessionSort: v, storyDay }) }
   const setStoryDay = (v: string) => { setStoryDayLocal(v); onFiltersChange?.({ sessionFilter, dateFrom, dateTo, sessionSourceFilter, sessionSort, storyDay: v }) }
   // 여러 필터를 한 번에 바꿀 때는 setter 연쇄 호출 금지 — 각 setter가 stale closure 값으로
@@ -1400,7 +1401,7 @@ export function Dashboard({
   const [fingerprintReceiptsOpen, setFingerprintReceiptsOpen] = useState(false)
 
   const [aiRoleMetricMode, setAiRoleMetricMode] = useState<'count' | 'ratio'>('count')
-  const [tokenSource, setTokenSource] = useState<'claude' | 'codex'>('claude')
+  const [tokenSource, setTokenSource] = useState<SessionSource>('claude')
 
   const sortedSessions = useMemo(
     () =>
@@ -1468,6 +1469,7 @@ export function Dashboard({
     () => ({
       claude: sessions.filter((session) => session.source === 'claude'),
       codex: sessions.filter((session) => session.source === 'codex'),
+      gemini: sessions.filter((session) => session.source === 'gemini'),
     }),
     [sessions]
   )
@@ -1477,14 +1479,9 @@ export function Dashboard({
     // set-state-in-effect 의도적 사용 — 선택된 소스가 비면 stale 선택을 보정.
     // (PNG export 의 flushSync 제거로 react-hooks 컴파일러 린트가 이 컴포넌트를 다시
     //  분석하게 되어 룰이 재발동 — 보정 로직 자체는 안전하므로 명시 disable.)
-    if (sourceSessions.claude.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTokenSource('claude')
-      return
-    }
-    if (sourceSessions.codex.length > 0) {
-      setTokenSource('codex')
-    }
+    const firstSource = SESSION_SOURCES.find((source) => sourceSessions[source].length > 0)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (firstSource) setTokenSource(firstSource)
   }, [sourceSessions, tokenSource])
 
   const activeTokenSessions = sourceSessions[tokenSource]
@@ -1492,13 +1489,13 @@ export function Dashboard({
     () => getTokenTotals(activeTokenSessions),
     [activeTokenSessions]
   )
-  const claudeEstimatedCost = useMemo(
-    () => calculateSourceCost(sourceSessions.claude),
-    [sourceSessions.claude]
-  )
-  const codexEstimatedCost = useMemo(
-    () => calculateSourceCost(sourceSessions.codex),
-    [sourceSessions.codex]
+  /** 세션이 있는 소스만 — 비용 툴팁의 소스별 줄과 합산 문구가 같이 쓴다 */
+  const activeSourceCosts = useMemo(
+    () =>
+      SESSION_SOURCES
+        .filter((source) => sourceSessions[source].length > 0)
+        .map((source) => ({ source, cost: calculateSourceCost(sourceSessions[source]) })),
+    [sourceSessions]
   )
   const totalEstimatedCost = useMemo(
     () => calculateSourceCost(sessions),
@@ -1508,11 +1505,13 @@ export function Dashboard({
     all: sessions.length,
     claude: sourceSessions.claude.length,
     codex: sourceSessions.codex.length,
+    gemini: sourceSessions.gemini.length,
   }
-  const hasBothSources = sourceSessions.claude.length > 0 && sourceSessions.codex.length > 0
+  const hasMultipleSources = activeSourceCosts.length > 1
+  const activeSourceNames = activeSourceCosts.map(({ source }) => SOURCE_NAME[source]).join(' + ')
   const sourceColor = (source: SessionSource) => getSourceColor(source, themeProps.theme)
   const tokenSourceColor = sourceColor(tokenSource)
-  const tokenSourceLabel = tokenSource === 'claude' ? 'Claude' : 'Codex'
+  const tokenSourceLabel = SOURCE_NAME[tokenSource]
   const displayInputTokens = activeTokenTotals.input + (activeTokenTotals.cachedInput || 0) + (activeTokenTotals.cacheWriteInput || 0)
   const isKorean = locale === 'ko'
   const isPersonalityMode = sectionMode === 'personality'
@@ -1524,8 +1523,8 @@ export function Dashboard({
   const tokenCostLabel = isKorean ? 'API 예상 비용' : 'Estimated API cost'
   const tokenCostTriggerLabel = isKorean ? '예상 비용' : 'Est. cost'
   const tokenEstimateLabel = isKorean
-    ? hasBothSources ? 'Claude + Codex 합산 추정치' : `${tokenSourceLabel} 기준 추정치`
-    : hasBothSources ? 'Combined estimate across Claude + Codex' : `Estimated from ${tokenSourceLabel} usage`
+    ? hasMultipleSources ? `${activeSourceNames} 합산 추정치` : `${tokenSourceLabel} 기준 추정치`
+    : hasMultipleSources ? `Combined estimate across ${activeSourceNames}` : `Estimated from ${tokenSourceLabel} usage`
   const sessionListTitle = isKorean ? '대화 기록' : 'Conversation history'
   const sessionSearchPlaceholder = isKorean
     ? '대화 검색 (이름, 내용)'
@@ -1666,7 +1665,7 @@ export function Dashboard({
 
   function renderSessionRow(session: Session, index: number) {
     const sessionSourceColor = sourceColor(session.source)
-    const sourceLabel = session.source === 'claude' ? 'Claude' : 'Codex'
+    const sourceLabel = SOURCE_NAME[session.source]
     const messageCount = session.messageCount.user + session.messageCount.assistant
     const sessionTokenTotal = getSessionTotalTokens(session)
     const sessionCost = sessionTokenTotal > 0 ? calculateSessionCost(session) : 0
@@ -1679,7 +1678,8 @@ export function Dashboard({
 
     return (
       <button
-        key={session.id}
+        // 이어 쓴 세션은 같은 id 가 여러 파일에 있다 — id 만 쓰면 필터를 바꿔도 예전 행이 남는다
+        key={`${session.id}:${index}`}
         onClick={() => onSelectSession(session, index)}
         className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-bg-hover"
       >
@@ -2027,7 +2027,7 @@ export function Dashboard({
             </div>
             <div className="dashboard-token-header-actions">
               <div className="dashboard-token-switch">
-                {(['claude', 'codex'] as const).map((source) => {
+                {SESSION_SOURCES.map((source) => {
                   const active = tokenSource === source
                   const disabled = sourceSessions[source].length === 0
                   const color = sourceColor(source)
@@ -2038,14 +2038,14 @@ export function Dashboard({
                       type="button"
                       onClick={() => !disabled && setTokenSource(source)}
                       disabled={disabled}
-                      className="min-w-[4.1rem] rounded-full px-2.5 py-1 text-[10px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-35"
+                      className="rounded-full px-2 py-1 text-[10px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-35"
                       style={{
                         color: active ? color.text : undefined,
                         background: active ? color.soft : undefined,
                         boxShadow: active ? `inset 0 0 0 1px ${color.border}` : undefined,
                       }}
                     >
-                      {source === 'claude' ? 'Claude' : 'Codex'}
+                      {SOURCE_NAME[source]}
                     </button>
                   )
                 })}
@@ -2063,24 +2063,18 @@ export function Dashboard({
                     <span>{tokenCostLabel}</span>
                     <span
                       className="font-mono"
-                      style={{ color: hasBothSources ? 'var(--color-text-bright)' : tokenSourceColor.text }}
+                      style={{ color: hasMultipleSources ? 'var(--color-text-bright)' : tokenSourceColor.text }}
                     >
                       ${totalEstimatedCost.toFixed(2)}
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    {sourceSessions.claude.length > 0 && (
-                      <div className="flex items-center justify-between gap-3">
-                        <span style={{ color: sourceColor('claude').text }}>Claude</span>
-                        <span className="font-mono">${claudeEstimatedCost.toFixed(2)}</span>
+                    {activeSourceCosts.map(({ source, cost }) => (
+                      <div key={source} className="flex items-center justify-between gap-3">
+                        <span style={{ color: sourceColor(source).text }}>{SOURCE_NAME[source]}</span>
+                        <span className="font-mono">${cost.toFixed(2)}</span>
                       </div>
-                    )}
-                    {sourceSessions.codex.length > 0 && (
-                      <div className="flex items-center justify-between gap-3">
-                        <span style={{ color: sourceColor('codex').text }}>Codex</span>
-                        <span className="font-mono">${codexEstimatedCost.toFixed(2)}</span>
-                      </div>
-                    )}
+                    ))}
                   </div>
                   <div className="mt-2 text-[10px] text-text/40">{tokenEstimateLabel}</div>
                 </div>
@@ -2437,7 +2431,7 @@ export function Dashboard({
           </p>
           <GrowthCoaching growth={stats.growth} />
         </div>
-        {/* 사용 습관 코칭 — 요청 단위 캐시·컨텍스트 신호는 Claude 로그에만 있다 (Codex 전용이면 카드 자체를 숨김) */}
+        {/* 사용 습관 코칭 — 요청 단위 캐시·컨텍스트 신호는 Claude 로그에만 있다 (Claude 세션이 없으면 카드 자체를 숨김) */}
         {sourceSessions.claude.length > 0 && (
           <div className="dashboard-card dashboard-card-tight animate-in dashboard-growth-card-coaching">
             <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-text-bright">
@@ -2463,7 +2457,7 @@ export function Dashboard({
           </div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'claude', 'codex'] as const).map((source) => {
+              {(['all', ...SESSION_SOURCES] as const).map((source) => {
                 const active = sessionSourceFilter === source
                 const sessionSourceColor2 = source === 'all' ? null : sourceColor(source)
                 const count = sourceFilterCounts[source]
@@ -2487,7 +2481,7 @@ export function Dashboard({
                     className="rounded-full border px-3 py-1 text-[11px] font-medium transition-all"
                     style={active ? activeStyles : undefined}
                   >
-                    {source === 'all' ? allSourceLabel : source === 'claude' ? 'Claude' : 'Codex'} {count}
+                    {source === 'all' ? allSourceLabel : SOURCE_NAME[source]} {count}
                   </button>
                 )
               })}

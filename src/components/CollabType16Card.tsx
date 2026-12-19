@@ -8,14 +8,15 @@ import {
   type Type16Letter,
   type Type16Source,
 } from '../lib/collabType16'
+import { SOURCE_NAME } from '../lib/sources'
 import { getSourceColor } from '../lib/tokenPricing'
-import { NICKNAMES, POLE_LABEL, SOURCE_NAME, type16Nickname } from './collabType16Copy'
+import { NICKNAMES, POLE_LABEL, type16Nickname } from './collabType16Copy'
 import type { StyleCue } from '../types'
 
 interface CollabType16HeroProps {
   /** 판정된 소스만, 1건 이상 — 빈 배열이면 부르지 말 것 (Dashboard 가 기존 성향 카드로 대체한다) */
   results: CollabType16[]
-  /** 소스 색(Claude amber · Codex indigo)의 명도를 맞추기 위한 현재 테마 */
+  /** 소스 색(Claude amber · Codex indigo · Gemini teal)의 명도를 맞추기 위한 현재 테마 */
   theme?: string
   /**
    * 차례로 보여 주는 연출용 — 지금까지 드러난 단계 수. 축 하나가 한 단계(근거 → 막대 → 글자),
@@ -160,7 +161,7 @@ function AxisBar({ axis, color, isKorean, shown, staged }: { axis: Type16Axis; c
 /**
  * 대시보드 맨 위 성향 카드 자리의 본문 — "내 AI" 16유형.
  * 기존 성향 카드와 같은 뼈대(배지 → 큰 이름 → 소개 → 축 막대)를 따른다.
- * Claude·Codex 가 둘 다 판정되면 배지 옆 토글로 바꿔 본다.
+ * 판정된 AI 가 둘 이상이면 배지 옆 토글로 바꿔 본다.
  */
 export function CollabType16Hero({ results, theme, revealed }: CollabType16HeroProps) {
   const { locale } = useI18n()

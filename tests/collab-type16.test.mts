@@ -84,6 +84,17 @@ test('신호가 붙은 세션이 없으면 null', () => {
   assert.equal(buildCollabType16([session(signals())], 'codex'), null)
 })
 
+test('Gemini 도 같은 기준으로 따로 판정한다 — 다른 소스의 신호와 섞이지 않는다', () => {
+  const geminiSignals = signals({ agentTurns: 40, verifiedAnswers: 30, guessAnswers: 5, cuedTurns: 30, cuedReceived: 1, askEndings: 2 })
+  const sessions = [session(signals()), session(signals(), 'codex'), session(geminiSignals, 'gemini')]
+  const gemini = buildCollabType16(sessions, 'gemini')
+  assert.equal(gemini?.source, 'gemini')
+  assert.equal(gemini?.answers, 100)
+  assert.equal(gemini?.code, 'ESTJ')
+  // 같은 신호면 어느 소스든 글자가 같다
+  assert.equal(buildCollabType16([session(geminiSignals, 'claude')], 'claude')?.code, gemini?.code)
+})
+
 test('최종 답이 기준 미만이면 null, 채우면 네 글자를 낸다', () => {
   assert.equal(buildCollabType16([session(signals({ answers: MIN_TYPE16_ANSWERS - 1 }))], 'claude'), null)
   const result = buildCollabType16([session(signals({ answers: MIN_TYPE16_ANSWERS }))], 'claude')

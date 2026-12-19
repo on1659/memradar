@@ -2,7 +2,7 @@
  * styleSignals 타입 선언 — 구현(단일 소스)은 인접한 styleSignals.mjs.
  *
  * mjs/TS 경계 계약: cli/index.mjs 가 TypeScript 를 import 할 수 없으므로
- * 이 선언이 곧 네 파서(Claude·Codex × web·CLI)의 공유 스키마다
+ * 이 선언이 곧 모든 파서(Claude·Codex × web·CLI, Gemini 공용)의 공유 스키마다
  * (usageSignals.d.mts / hookExtract.d.mts 전례).
  *
  * 구조적 프라이버시: 방출값은 **정수뿐**이다. 정적 임베드가 Session 전체를 직렬화하므로
@@ -39,10 +39,10 @@ export declare const RECEIVE_HEAD_CHARS: number
 export declare const ASK_TAIL_CHARS: number
 
 export interface StyleSignalCollector {
-  /** 파서의 raw 라인 루프에서 매 라인 호출 (Claude 는 isMeta/isSidechain 가드 직후) */
+  /** 파서의 raw 라인 루프에서 매 라인 호출 (Claude 는 isMeta/isSidechain 가드 직후, Gemini 는 병합 이전 메시지) */
   collect(raw: unknown): void
   /** 스크립트·에이전트가 연 세션이거나 AI 가 답한 요청이 없으면 undefined */
   finalize(): SessionStyleSignals | undefined
 }
 
-export declare function createStyleSignalCollector(source: 'claude' | 'codex'): StyleSignalCollector
+export declare function createStyleSignalCollector(source: 'claude' | 'codex' | 'gemini'): StyleSignalCollector

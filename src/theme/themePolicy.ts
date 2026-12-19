@@ -31,11 +31,13 @@ const THEME_ACCENT_TONES: Record<ThemeId, Partial<Record<AccentId, AccentTone>>>
   },
   light: {
     indigo: { color: '#4338ca', dim: '#3730a3' },
+    teal: { color: '#0f766e', dim: '#115e59' },
     rose: { color: '#be123c', dim: '#9f1239' },
     violet: { color: '#6d28d9', dim: '#5b21b6' },
   },
   paper: {
     indigo: { color: '#4f46e5', dim: '#4338ca' },
+    teal: { color: '#0f766e', dim: '#115e59' },
     rose: { color: '#be185d', dim: '#9d174d' },
     amber: { color: '#b45309', dim: '#92400e' },
   },

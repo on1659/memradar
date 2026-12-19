@@ -11,6 +11,7 @@ import { createHookCollector } from './lib/hookExtract.mjs'
 import { createModelResponseCounter, isAggregatableModel } from './lib/modelAttribution.mjs'
 import { createUsageSignalCollector } from './lib/usageSignals.mjs'
 import { createStyleSignalCollector } from './lib/styleSignals.mjs'
+import { detectGemini, parseGemini, sessionFileNameFromPath } from './lib/geminiParse.mjs'
 import { scanHooks, matchHookEntries, buildHookTelemetryRows, toPublicHookEntries, toServerHookEntries } from './lib/hookScan.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -163,10 +164,20 @@ function getLogRoots() {
       ? ''
       : path.join(os.homedir(), '.codex', 'sessions')
   )
+  const geminiDir = process.env.MEMRADAR_GEMINI_DIR || (
+    process.env.MEMRADAR_PROJECTS_DIR
+      ? ''
+      : path.join(os.homedir(), '.gemini')
+  )
 
   return [
     { source: 'claude', dir: claudeDir },
     ...(codexDir ? [{ source: 'codex', dir: codexDir }] : []),
+    ...(geminiDir ? [
+      { source: 'gemini', geminiClient: 'antigravity', dir: path.join(geminiDir, 'antigravity') },
+      { source: 'gemini', geminiClient: 'antigravity-cli', dir: path.join(geminiDir, 'antigravity-cli') },
+      { source: 'gemini', geminiClient: 'gemini-cli', dir: path.join(geminiDir, 'tmp') },
+    ] : []),
   ].filter((entry) => entry.dir)
 }
 
@@ -350,6 +361,99 @@ function findJsonlFiles(dir, files = [], depth = 0) {
   return files
 }
 
+function readDirNames(dir) {
+  try {
+    return fs.readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+// brain/ 아래에는 AI 가 만든 다른 .jsonl 도 많아서 대화 기록 자리만 정확히 집는다.
+// transcript.jsonl 은 같은 대화의 잘린 판이라 full 이 없을 때만 쓴다.
+function findAntigravityFiles(dir) {
+  const brainDir = path.join(dir, 'brain')
+  return readDirNames(brainDir).flatMap((id) => {
+    const logsDir = path.join(brainDir, id, '.system_generated', 'logs')
+    const found = ['transcript_full.jsonl', 'transcript.jsonl']
+      .map((name) => path.join(logsDir, name))
+      .find((filePath) => fs.existsSync(filePath))
+    return found ? [found] : []
+  })
+}
+
+// <프로젝트>/chats/ 바로 아래만 본다 — 그 안의 폴더는 하위 에이전트 세션이다.
+function findGeminiCliFiles(dir) {
+  return readDirNames(dir).flatMap((project) => {
+    const chatsDir = path.join(dir, project, 'chats')
+    const names = readDirNames(chatsDir).filter((name) => /^session-.*\.jsonl?$/.test(name))
+    // 구형 .json 세션을 이어 쓰면 같은 이름의 .jsonl 로 옮겨 적고 원본도 남는다
+    return names
+      .filter((name) => !names.includes(`${name}l`))
+      .map((name) => path.join(chatsDir, name))
+  })
+}
+
+/** 로그 루트 하나의 세션 파일 목록 — 프로그램마다 파일을 두는 자리가 다르다 */
+function findSessionFiles(root) {
+  if (root.geminiClient === 'gemini-cli') return findGeminiCliFiles(root.dir)
+  if (root.source === 'gemini') return findAntigravityFiles(root.dir)
+  return findJsonlFiles(root.dir)
+}
+
+// Antigravity 는 작업 폴더를 로그가 아니라 SQLite 에 적는다. node:sqlite 가 없는 Node(22.5 미만)에서는
+// 빈 맵을 내고, 그 세션들은 작업 폴더 없이 보인다.
+async function loadAntigravityCwds() {
+  const cwds = new Map()
+  const dbPaths = logRoots
+    .filter((root) => root.source === 'gemini')
+    .map((root) => path.join(root.dir, 'conversation_summaries.db'))
+    .filter((dbPath) => fs.existsSync(dbPath))
+  if (dbPaths.length === 0) return cwds
+
+  // 모듈을 불러올 때 나오는 SQLite 실험 기능 경고만 감춘다
+  const emitWarning = process.emitWarning
+  process.emitWarning = (warning, ...args) => {
+    if (args[0] === 'ExperimentalWarning' && String(warning).includes('SQLite')) return
+    emitWarning.call(process, warning, ...args)
+  }
+  let DatabaseSync
+  try {
+    ({ DatabaseSync } = await import('node:sqlite'))
+  } catch {
+    return cwds
+  } finally {
+    process.emitWarning = emitWarning
+  }
+
+  for (const dbPath of dbPaths) {
+    let db
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true })
+      for (const row of db.prepare('SELECT conversation_id, workspace_uris FROM conversation_summaries').all()) {
+        try {
+          cwds.set(row.conversation_id, fileURLToPath(JSON.parse(row.workspace_uris)[0]))
+        } catch { }
+      }
+    } catch { } finally {
+      db?.close()
+    }
+  }
+  return cwds
+}
+
+/** Gemini 세션의 작업 폴더 — 로그 본문에 없어 파일 자리에서 찾는다 */
+function geminiCwd(file, antigravityCwds) {
+  if (file.geminiClient !== 'gemini-cli') {
+    return antigravityCwds.get(path.basename(sessionFileNameFromPath(file.filePath), '.jsonl')) || ''
+  }
+  try {
+    return fs.readFileSync(path.join(path.dirname(file.filePath), '..', '.project_root'), 'utf-8').trim()
+  } catch {
+    return ''
+  }
+}
+
 // exec() 로 띄운 런처는 부모가 곧바로 process.exit() 하면 실행 전에 죽는다 (win32 확인).
 // 정적 모드는 열자마자 종료하므로 반드시 이 Promise 를 await 해야 한다.
 function openBrowser(url) {
@@ -375,10 +479,18 @@ const logRoots = getLogRoots()
 // 정적 HTML 한 장에 담기엔 큰 로그의 기준 (합계 바이트)
 const STATIC_MAX_BYTES = 100 * 1024 * 1024
 
+/** Gemini 는 세 자리 중 이 기기에 있는 것만 보여 준다 */
+function printLogRoots() {
+  for (const root of logRoots) {
+    if (root.source === 'gemini' && !fs.existsSync(root.dir)) continue
+    console.log(`    - ${root.source}: ${root.dir}`)
+  }
+}
+
 function totalLogBytes() {
   let total = 0
   for (const root of logRoots) {
-    for (const filePath of findJsonlFiles(root.dir)) {
+    for (const filePath of findSessionFiles(root)) {
       try {
         total += fs.statSync(filePath).size
       } catch { }
@@ -724,10 +836,24 @@ function detectAndParse(content, fileName, options) {
   if (first.includes('"type":"session_meta"') || first.includes('"originator":"codex_') || first.includes('"type":"turn_context"')) {
     return parseCodexJsonl(content, fileName, options)
   }
+  // Gemini CLI 로그에도 "sessionId" 가 있어 Claude 보다 먼저 판별한다.
+  // 본문은 codex 와 같은 이유로 자르지 않는다.
+  if (detectGemini(content)) {
+    return parseGemini(content, fileName, options)
+  }
   if (first.includes('"sessionId"') || first.includes('"file-history-snapshot"')) {
     return parseClaudeJsonl(content, fileName, options)
   }
   return null
+}
+
+function parseSessionFile(file, content, antigravityCwds, messageTextCap) {
+  return detectAndParse(content, sessionFileNameFromPath(file.filePath), {
+    messageTextCap,
+    ...(file.source === 'gemini'
+      ? { geminiClient: file.geminiClient, cwd: geminiCwd(file, antigravityCwds) }
+      : {}),
+  })
 }
 
 // ─── Server mode (--server) ──────────────────────────────────────────
@@ -745,7 +871,12 @@ if (!isStaticMode) {
 
   function isAllowedPath(filePath) {
     const normalized = path.resolve(filePath)
-    return logRoots.some((root) => normalized.startsWith(path.resolve(root.dir)))
+    return logRoots.some((root) =>
+      // Gemini 폴더에는 로그인 토큰 등 세션이 아닌 파일이 같이 있어 세션 파일만 연다
+      root.source === 'gemini'
+        ? findSessionFiles(root).some((sessionFile) => path.resolve(sessionFile) === normalized)
+        : normalized.startsWith(path.resolve(root.dir))
+    )
   }
 
   function serveStatic(req, res) {
@@ -773,10 +904,10 @@ if (!isStaticMode) {
 
   function handleSessions(_req, res) {
     const sessions = logRoots.flatMap((root) =>
-      findJsonlFiles(root.dir).map((filePath) => ({
+      findSessionFiles(root).map((filePath) => ({
         path: filePath,
-        name: path.basename(filePath),
-        project: root.source === 'claude' ? path.basename(path.dirname(filePath)) : 'codex',
+        name: sessionFileNameFromPath(filePath),
+        project: root.source === 'claude' ? path.basename(path.dirname(filePath)) : root.source,
         size: fs.statSync(filePath).size,
         source: root.source,
       }))
@@ -814,10 +945,11 @@ if (!isStaticMode) {
 
   async function buildLightCache(textCap) {
     const filesByRoot = logRoots.flatMap((root) =>
-      findJsonlFiles(root.dir).map((filePath) => ({ ...root, filePath }))
+      findSessionFiles(root).map((filePath) => ({ ...root, filePath }))
     )
     lightProgress.total = filesByRoot.length
     lightProgress.loaded = 0
+    const antigravityCwds = await loadAntigravityCwds()
     const sessions = []
     const concurrency = 32
     for (let i = 0; i < filesByRoot.length; i += concurrency) {
@@ -825,7 +957,7 @@ if (!isStaticMode) {
       const results = await Promise.all(batch.map(async (f) => {
         try {
           const content = await fs.promises.readFile(f.filePath, 'utf-8')
-          const session = detectAndParse(content, path.basename(f.filePath), { messageTextCap: textCap })
+          const session = parseSessionFile(f, content, antigravityCwds, textCap)
           if (session) {
             session.filePath = f.filePath
             return session
@@ -941,15 +1073,13 @@ if (!isStaticMode) {
   getLightCache().catch(() => {})
 
   // Count sessions for display
-  const fileCount = logRoots.reduce((sum, root) => sum + findJsonlFiles(root.dir).length, 0)
+  const fileCount = logRoots.reduce((sum, root) => sum + findSessionFiles(root).length, 0)
 
   console.log()
   console.log('  Memradar')
   console.log('  ------------------------------')
   console.log('  Log dirs:  ')
-  for (const root of logRoots) {
-    console.log(`    - ${root.source}: ${root.dir}`)
-  }
+  printLogRoots()
   console.log(`  Sessions:  ${fileCount}`)
   console.log(`  Server:    ${url}`)
   if (autoServer) {
@@ -994,16 +1124,14 @@ if (!isStaticMode) {
   const outPath = process.env.MEMRADAR_OUTPUT_HTML || path.join(os.tmpdir(), 'memradar.html')
 
   const files = logRoots.flatMap((root) =>
-    findJsonlFiles(root.dir).map((filePath) => ({ ...root, filePath }))
+    findSessionFiles(root).map((filePath) => ({ ...root, filePath }))
   )
 
   console.log()
   console.log('  Memradar (static)')
   console.log('  ------------------------------')
   console.log('  Log dirs:  ')
-  for (const root of logRoots) {
-    console.log(`    - ${root.source}: ${root.dir}`)
-  }
+  printLogRoots()
   console.log(`  Sessions:  ${files.length}`)
 
   if (files.length === 0) {
@@ -1034,6 +1162,7 @@ if (!isStaticMode) {
     }
 
     console.log('  Parsing sessions...')
+    const antigravityCwds = await loadAntigravityCwds()
     const sessions = []
     const concurrency = 32
     for (let i = 0; i < files.length; i += concurrency) {
@@ -1041,7 +1170,7 @@ if (!isStaticMode) {
       const results = await Promise.all(batch.map(async (file) => {
         try {
           const content = await fs.promises.readFile(file.filePath, 'utf-8')
-          const session = detectAndParse(content, path.basename(file.filePath), { messageTextCap: 4000 })
+          const session = parseSessionFile(file, content, antigravityCwds, 4000)
           if (session) {
             // 시크릿 마스킹 — 직렬화(임베드) 경계. 원본 .jsonl 은 불변, 메모리 객체만 변형.
             // 정적 HTML 에는 원문 시크릿이 아예 없어 공유 안전 (리빌 불가가 의도).

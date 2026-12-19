@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -116,5 +116,104 @@ assert.match(flagHtml, /<title>Memradar<\/title>/, '--no-update-check run produc
 // --no-update-check 는 registry 조회뿐 아니라 npm 다운로드 집계 조회도 함께 끈다
 // (두 호출 모두 npm 을 향하므로 스위치를 하나로 유지한다 — README Privacy 참조).
 assert.match(flagHtml, /window\.__MEMRADAR_NPM__=null;/, '--no-update-check must also suppress the npm download-count fetch')
+
+// Gemini 배선: 파일 찾기(정확한 자리·full 우선·.json/.jsonl 중복·하위 에이전트 제외), 작업 폴더,
+// 실험 기능 경고 숨김, 그리고 /api/session-content 가 세션 파일만 여는지.
+{
+  const geminiDir = fs.mkdtempSync(path.join(os.tmpdir(), 'memradar-harness-gemini-'))
+  const put = (rel, content) => {
+    const file = path.join(geminiDir, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, typeof content === 'string' ? content : content.map((r) => JSON.stringify(r)).join('\n'))
+    return file
+  }
+  const logs = (id) => `antigravity-cli/brain/${id}/.system_generated/logs`
+  const transcript = (text, first = 'USER_INPUT') => [
+    { step_index: 0, source: first === 'USER_INPUT' ? 'USER_EXPLICIT' : 'SYSTEM', type: first, status: 'DONE', created_at: '2026-12-01T10:00:00Z', content: `<USER_REQUEST>${text}</USER_REQUEST>` },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T10:00:01Z', content: '네', model: 'gemini-4-neon-high', input_tokens: 1, cache_read_tokens: 2, output_tokens: 3 },
+  ]
+  const geminiCli = (id, text) => [
+    { sessionId: id, projectHash: 'h', startTime: '2026-12-01T10:00:00Z' },
+    { id: 'u', timestamp: '2026-12-01T10:00:00Z', type: 'user', content: text },
+  ]
+
+  try {
+    const fullPath = put(`${logs('conv-full')}/transcript_full.jsonl`, transcript('full transcript'))
+    put(`${logs('conv-full')}/transcript.jsonl`, transcript('truncated transcript'))
+    put('antigravity-cli/brain/conv-full/generated.jsonl', transcript('generated artifact'))
+    put(`${logs('conv-short')}/transcript.jsonl`, transcript('only truncated'))
+    put(`${logs('conv-sub')}/transcript_full.jsonl`, transcript('subagent task', 'SYSTEM_MESSAGE'))
+    const secretPath = put('antigravity-cli/private.jsonl', 'not a session')
+    put('tmp/proj/.project_root', '/work/gemini proj\n')
+    put('tmp/proj/chats/session-1.json', geminiCli('migrated', 'old copy'))
+    put('tmp/proj/chats/session-1.jsonl', geminiCli('migrated', 'new copy'))
+    put('tmp/proj/chats/parent-id/session-2.jsonl', geminiCli('nested', 'nested subagent'))
+
+    // node:sqlite 는 Node 22.5 부터 — 없으면 작업 폴더 없이 동작해야 한다
+    let hasSqlite = false
+    try {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(path.join(geminiDir, 'antigravity-cli', 'conversation_summaries.db'))
+      db.exec('CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT)')
+      db.prepare('INSERT INTO conversation_summaries VALUES (?, ?)').run('conv-full', '["file:///work/%ED%95%9C%20%EA%B8%80"]')
+      db.close()
+      hasSqlite = true
+    } catch { }
+
+    const geminiOutPath = path.join(geminiDir, 'out.html')
+    const env = {
+      ...process.env,
+      MEMRADAR_PROJECTS_DIR: path.join(geminiDir, 'no-claude'),
+      MEMRADAR_CODEX_DIR: '',
+      MEMRADAR_GEMINI_DIR: geminiDir,
+      MEMRADAR_NO_OPEN: '1',
+      MEMRADAR_SKIP_UPDATE_CHECK: '1',
+    }
+    const run = spawnSync(process.execPath, [cliPath, '--static'], {
+      cwd: repoRoot, env: { ...env, MEMRADAR_OUTPUT_HTML: geminiOutPath }, encoding: 'utf8', timeout: 120000,
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.doesNotMatch(run.stderr, /ExperimentalWarning/, 'node:sqlite warning must not reach the terminal')
+    assert.match(run.stdout, /- gemini: .*antigravity-cli\n/)
+    assert.doesNotMatch(run.stdout, /- gemini: .*antigravity\n/, 'Missing gemini roots must not be printed')
+
+    const geminiHtml = fs.readFileSync(geminiOutPath, 'utf8')
+    const marker = 'window.__MEMRADAR_SESSIONS__='
+    const start = geminiHtml.indexOf(marker) + marker.length
+    const sessions = JSON.parse(geminiHtml.slice(start, geminiHtml.indexOf(';window.__MEMRADAR_SKILLS__=', start)))
+    assert.deepEqual(
+      sessions.map((s) => [s.id, s.geminiClient, s.messages[0].text, s.cwd]).sort(),
+      [
+        ['conv-full', 'antigravity-cli', 'full transcript', hasSqlite ? '/work/한 글' : ''],
+        ['conv-short', 'antigravity-cli', 'only truncated', ''],
+        ['migrated', 'gemini-cli', 'new copy', '/work/gemini proj'],
+      ]
+    )
+
+    const server = spawn(process.execPath, [cliPath, '--server'], {
+      cwd: repoRoot, env: { ...env, MEMRADAR_PORT: '4571' }, stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    try {
+      const url = await new Promise((resolve, reject) => {
+        let out = ''
+        server.stdout.on('data', (chunk) => {
+          out += chunk
+          const found = out.match(/Server: +(http\S+)/)
+          if (found) resolve(found[1])
+        })
+        server.on('exit', () => reject(new Error(`server exited early: ${out}`)))
+      })
+      const status = async (file) => (await fetch(`${url}/api/session-content?path=${encodeURIComponent(file)}`)).status
+      assert.equal(await status(fullPath), 200)
+      assert.equal(await status(secretPath), 400, 'Non-session files under the gemini dir must not be served')
+      const light = await (await fetch(`${url}/api/light-sessions`)).json()
+      assert.equal(light.length, 3)
+    } finally {
+      server.kill()
+    }
+  } finally {
+    fs.rmSync(geminiDir, { recursive: true, force: true })
+  }
+}
 
 console.log('CLI harness checks passed.')

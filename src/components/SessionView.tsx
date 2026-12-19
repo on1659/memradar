@@ -7,6 +7,7 @@ import { shortModelName } from '../lib/modelNames'
 import { isAggregatableModel } from '../lib/modelAttribution'
 import { SessionModelBadge } from './SessionModelBadge'
 import { cleanClaudeText } from '../lib/cleanClaudeText'
+import { SOURCE_NAME } from '../lib/sources'
 import { getSourceColor, calculateSessionCost } from '../lib/tokenPricing'
 import {
   buildMarkdown,
@@ -27,6 +28,8 @@ import { SecretMaskToggle } from './SecretMaskToggle'
 
 interface SessionViewProps {
   session: Session
+  /** 소스 배지 색의 명도를 맞추기 위한 현재 테마 */
+  theme?: string
   onBack: () => void
   onReplay?: () => void
   highlightMessageIndex?: number
@@ -248,11 +251,11 @@ function ExportMenu({
   )
 }
 
-export function SessionView({ session, onBack, onReplay, highlightMessageIndex, sessionIndex, onMount }: SessionViewProps) {
+export function SessionView({ session, theme, onBack, onReplay, highlightMessageIndex, sessionIndex, onMount }: SessionViewProps) {
   const { t } = useI18n()
   const messageRefs = useRef<Map<number, HTMLDivElement>>(new Map())
   const totalSessionTokens = getSessionTotalTokens(session)
-  const assistantLabel = session.source === 'codex' ? 'Codex' : 'Claude'
+  const assistantLabel = SOURCE_NAME[session.source]
   const youLabel = t('role.you')
   const aiLabel = t('role.ai')
   const sessionDisplayName = getSessionDisplayName(session)
@@ -380,8 +383,16 @@ export function SessionView({ session, onBack, onReplay, highlightMessageIndex, 
       ? `${driveMatch[1]}:\r\ncd "${session.cwd}"`
       : `cd "${session.cwd}"`
   })() : null
-  const baseResumeCommand = session.source === 'claude' ? `claude --resume ${session.id}` : `codex resume ${session.id}`
-  const resumeCommand = cdCommand ? `${cdCommand}\r\n${baseResumeCommand}` : baseResumeCommand
+  // Gemini 는 어느 앱의 대화인지에 따라 다르다 — Antigravity 앱이거나 모르면 이어갈 명령이 없어 안내를 숨긴다
+  const geminiResumeCommand =
+    session.geminiClient === 'antigravity-cli' ? `agy --resume ${session.id}`
+    : session.geminiClient === 'gemini-cli' ? `gemini --resume ${session.id}`
+    : null
+  const baseResumeCommand =
+    session.source === 'claude' ? `claude --resume ${session.id}`
+    : session.source === 'gemini' ? geminiResumeCommand
+    : `codex resume ${session.id}`
+  const resumeCommand = cdCommand && baseResumeCommand ? `${cdCommand}\r\n${baseResumeCommand}` : baseResumeCommand
 
   useEffect(() => {
     onMount?.()
@@ -454,7 +465,7 @@ export function SessionView({ session, onBack, onReplay, highlightMessageIndex, 
               </span>
               <span
                 className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
-                style={(() => { const c = getSourceColor(session.source); return { color: c.text, borderColor: c.border, background: c.soft } })()}
+                style={(() => { const c = getSourceColor(session.source, theme); return { color: c.text, borderColor: c.border, background: c.soft } })()}
               >
                 {assistantLabel}
               </span>
@@ -521,7 +532,7 @@ export function SessionView({ session, onBack, onReplay, highlightMessageIndex, 
             </div>
           </div>
 
-          {baseResumeCommand && (
+          {resumeCommand && (
             <div className="mt-3 flex items-center gap-2 rounded-xl border border-accent/20 bg-accent/6 px-3 py-3 text-xs leading-relaxed text-text/70">
               <span className="min-w-0 flex-1">
                 {assistantLabel}에서는 <span className="font-mono text-text-bright">{baseResumeCommand}</span> 로 대화를 이어갈 수 있습니다.

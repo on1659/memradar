@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import type { Session, ParsedMessage } from '../../types'
 import { cleanClaudeText } from '../../lib/cleanClaudeText'
 import { maskSecrets } from '../../lib/secretMask'
+import { SOURCE_NAME } from '../../lib/sources'
 import { useI18n } from '../../i18n'
 import { mdComponents } from '../markdown'
 import { ToolDefaultIcon } from '../../icons'
@@ -352,7 +353,7 @@ export function ReplayView({ session, onBack }: ReplayViewProps) {
           {t('replay.back')}
         </button>
         <div className="text-xs text-text/60" data-replay-counter>
-          {session.source === 'claude' ? 'Claude' : 'Codex'} · {Math.max(0, currentMessageIndex) + 1}/{timeline.messageCount}
+          {SOURCE_NAME[session.source]} · {Math.max(0, currentMessageIndex) + 1}/{timeline.messageCount}
         </div>
         <div
           className="flex items-center gap-1 rounded-full border border-border/60 bg-bg p-0.5 text-xs"
@@ -414,7 +415,7 @@ export function ReplayView({ session, onBack }: ReplayViewProps) {
                   data-replay-message={event.messageIndex}
                 >
                   <div className="mb-1.5 flex items-center gap-2 text-[11px] uppercase tracking-wide text-text/50">
-                    <span>{isUser ? t('replay.you') : session.source === 'codex' ? 'Codex' : 'Claude'}</span>
+                    <span>{isUser ? t('replay.you') : SOURCE_NAME[session.source]}</span>
                   </div>
                   {/* break-words — 긴 경로·URL·해시처럼 끊길 곳 없는 토큰이 카드 밖으로
                       삐져나가 화면 가로 스크롤을 만드는 것을 막는다 (SessionView 와 동일 규칙) */}

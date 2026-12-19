@@ -1,11 +1,9 @@
-import type { Type16Letter, Type16Source } from '../lib/collabType16'
+import type { Type16Letter } from '../lib/collabType16'
 
 /**
  * "내 AI" 16유형의 화면 카피 — 대시보드 카드(CollabType16Card)와 코드 리포트 공유 카드(ShareSlide)가 같이 쓴다.
  * 판정은 src/lib/collabType16.ts 가 글자와 수치로만 내고, 사람에게 보이는 말은 여기서 붙인다.
  */
-
-export const SOURCE_NAME: Record<Type16Source, string> = { claude: 'Claude', codex: 'Codex' }
 
 /** 16유형 별명 [ko, en] — AI가 일하는 모습으로 붙인 이름표. 근거는 아래 축별 수치가 댄다. */
 export const NICKNAMES: Record<string, [string, string]> = {

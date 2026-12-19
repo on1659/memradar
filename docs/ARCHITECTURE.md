@@ -36,7 +36,8 @@ src/
 │   ├── index.ts            # 레지스트리 + 자동 감지
 │   ├── types.ts            # Provider 인터페이스
 │   ├── claude.ts           # Claude Code 파서
-│   └── codex.ts            # Codex 파서
+│   ├── codex.ts            # Codex 파서
+│   └── gemini.ts           # Gemini (파서는 cli/lib/geminiParse.mjs 공용)
 ├── lib/                    # 순수 로직 (React 없음)
 │   ├── personality.ts      # 코딩 성격 3축 8유형 (Reader/Executor·Deep/Wide·Marathon/Sprint → RDM/RDS/RWM/RWS/EDM/EDS/EWM/EWS)
 │   ├── languageProfile.ts  # 28개 언어 감지·집계
@@ -104,6 +105,7 @@ src/
 cli/
 ├── index.mjs               # `npx memradar` CLI 진입점 (ESM Node, 기본 포트 3939)
 └── lib/
+    ├── geminiParse.mjs     # Gemini 로그 파서 (단일 소스, src/providers/gemini.ts 와 공용)
     ├── hookExtract.mjs     # 훅 텔레메트리 공유 수집기 (단일 소스, src 재-export)
     ├── hookScan.mjs        # 훅 설정 인벤토리 스캐너 (scanHooks)
     └── secretMask.mjs      # 시크릿 마스킹 단일 소스
@@ -136,7 +138,7 @@ cli/
 
 ```typescript
 interface Provider {
-  id: string                // 'claude', 'codex'
+  id: string                // 'claude', 'codex', 'gemini'
   name: string              // 'Claude Code'
   detect(content: string): boolean
   parse(content: string, fileName: string): Session | null
@@ -147,6 +149,20 @@ interface Provider {
 1. `src/providers/<id>.ts` 작성
 2. `src/providers/index.ts` 의 레지스트리 배열에 등록
 3. `detect()` 가 해당 로그 시그니처를 명확히 식별하는지 테스트 픽스처로 검증
+
+### Gemini
+
+Antigravity 앱 · Antigravity CLI(`agy`) · Gemini CLI 세 프로그램의 로그를 하나의 소스 `gemini` 로 묶는다. 어느 프로그램인지는 `Session.geminiClient` 에 남는다. 파서는 `cli/lib/geminiParse.mjs` 한 벌이고, Gemini CLI 로그에도 `"sessionId"` 가 있어 **Claude 보다 먼저** 판별한다.
+
+| | Antigravity (앱 · CLI) | Gemini CLI |
+|---|---|---|
+| 파일 | `brain/<대화 ID>/.system_generated/logs/transcript_full.jsonl` (없으면 잘린 판 `transcript.jsonl`) | `tmp/<프로젝트>/chats/session-*.jsonl`, 구형 `.json` (같은 이름이면 `.jsonl` 만) |
+| 읽는 법 | 한 줄 = 한 단계. `USER_INPUT` · `PLANNER_RESPONSE` 만 메시지 | 이어 쓴 기록(`$set` · `$rewindTo` · `$patch` · 같은 id 교체)을 재생한 결과 |
+| 입력 토큰 | 캐시를 뺀 값 | 캐시를 포함한 값이라 뺀다 |
+| 작업 폴더 | `conversation_summaries.db` (`node:sqlite`, Node 22.5 미만이면 비어 있음) | `tmp/<프로젝트>/.project_root` |
+| 하위 에이전트 제외 | `USER_INPUT` 이 없는 대화 | `kind: 'subagent'`, `chats/` 아래 폴더 |
+
+`~/.gemini` 에는 로그인 토큰도 있으므로 `GET /api/session-content` 는 위 규칙으로 찾은 세션 파일만 연다.
 
 ## Tool 호출 상세 표시
 
@@ -177,7 +193,7 @@ Claude Code 세션 JSONL 의 훅 텔레메트리(`{type:"attachment", attachment
 
 `cli/index.mjs` 는 Node ESM 스크립트이며 기본 동작은 정적 HTML 모드 — 세션이 임베드된 단일 HTML 파일을 생성해 브라우저로 연다. `--server` 플래그를 주면 로컬 HTTP 서버(포트 **3939**, 바인딩 **`127.0.0.1`**)를 띄운다. 같은 네트워크의 다른 기기에서 접근해야 한다면 `--host 0.0.0.0` 또는 `MEMRADAR_HOST=0.0.0.0` 로 바인딩을 풀 수 있다 — 비-loopback 시 콘솔에 LAN URL 목록 + 보안 경고가 함께 출력된다.
 
-1. `~/.claude/projects/` 및 선택적으로 `~/.codex/sessions/` 를 스캔해 `.jsonl` 세션을 수집
+1. `~/.claude/projects/` 및 선택적으로 `~/.codex/sessions/` · `~/.gemini/` 를 스캔해 세션을 수집
 2. `dist/` 번들을 서빙하며 아래 API 를 노출한다:
    - `GET /api/sessions` — 감지된 세션 목록
    - `GET /api/session-content` — 개별 세션 원본 콘텐츠

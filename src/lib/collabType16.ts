@@ -7,7 +7,7 @@ import type { Session, SessionSource, SessionStyleSignals, StyleCue } from '../t
  * 문자열 카피는 리턴하지 않는다 — 글자 + 수치 evidence 만 리턴하고 ko/en 카피는 UI 에서 분기한다.
  *
  * 재는 대상은 사람이 아니라 **AI 의 행동**이다. 같은 모델도 사용자의 설정(CLAUDE.md·AGENTS.md)에
- * 따라 다르게 일하므로 "모델 + 내 설정" 이 곧 내 AI 다. 그래서 Claude 와 Codex 를 따로 판정한다.
+ * 따라 다르게 일하므로 "모델 + 내 설정" 이 곧 내 AI 다. 그래서 Claude·Codex·Gemini 를 따로 판정한다.
  *
  * 네 축 — MBTI 각 축의 원래 뜻을 AI 의 행동으로 옮긴 것:
  *  - E/I (에너지가 밖으로 가나, 안에서 도나)   ← 일을 에이전트에게 나눠 맡기는 비율
@@ -21,7 +21,7 @@ import type { Session, SessionSource, SessionStyleSignals, StyleCue } from '../t
  * 근거가 모자란 축은 글자를 붙이지 않는다('?') — 관측이 0건인데 중앙값으로 N·F 가 붙던 것을 막는다.
  */
 
-// ── 임계값 (모두 잠정값 — 한 사용자의 Claude·Codex 실측으로만 잡았다) ──────────
+// ── 임계값 (모두 잠정값 — 한 사용자의 Claude·Codex 실측으로만 잡았다. Gemini 는 같은 기준을 그대로 쓴다) ──────────
 export const MIN_TYPE16_ANSWERS = 50        // 최종 답이 이보다 적으면 판정하지 않는다
 export const MIN_SPOKEN_ANSWERS = 20        // 확인·추측 표현이 든 답이 이보다 적으면 S/N 은 판정 보류
 export const MIN_CUED_TURNS = 20            // 감정이 드러난 요청이 이보다 적으면 T/F 는 판정 보류
@@ -29,7 +29,7 @@ export const AGENT_MID_RATE = 0.15          // 에이전트를 부른 요청 비
 export const ASK_MID_RATE = 0.15            // 질문으로 끝난 답 비율이 이 값이면 J/P 중앙 (실측 Claude 25% · Codex 5%)
 export const TYPE16_BORDERLINE_BAND = 0.05  // 0.5 ± 이 범위면 "거의 반반"
 
-export type Type16Source = Extract<SessionSource, 'claude' | 'codex'>
+export type Type16Source = SessionSource
 export type Type16AxisId = 'ei' | 'sn' | 'tf' | 'jp'
 export type Type16Letter = 'E' | 'I' | 'S' | 'N' | 'T' | 'F' | 'J' | 'P'
 

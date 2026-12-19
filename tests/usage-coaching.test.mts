@@ -35,9 +35,9 @@ import {
   LIGHT_TIP_MIN_SHARE,
   LIGHT_PRAISE_MAX_SHARE,
 } from '../src/lib/usageCoaching.ts'
-import { getClaudePrice } from '../src/lib/tokenPricing.ts'
+import { calculateSessionCost, getClaudePrice } from '../src/lib/tokenPricing.ts'
 import { parseJsonl } from '../src/parser.ts'
-import type { SessionUsageSignals, SessionSource } from '../src/types.ts'
+import type { Session, SessionUsageSignals, SessionSource } from '../src/types.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.join(__dirname, '..')
@@ -404,6 +404,24 @@ test('구체적인 버전이 먼저 매칭된다', () => {
   assert.equal(getClaudePrice('claude-haiku-4-5-20251001').input, 1)
   assert.equal(getClaudePrice('claude-3-5-haiku-20241022').input, 0.8)
   assert.equal(getClaudePrice('claude-3-haiku-20240307').input, 0.25)
+})
+
+test('Gemini 세션은 모델명으로 단가를 고른다 — 다른 회사 모델은 그 회사 단가', () => {
+  // 입력·캐시 읽기·출력 각 100만 토큰 — 세 단가의 합이 비용이 된다
+  const cost = (model: string | undefined, source: SessionSource = 'gemini') => {
+    const tokens = { input: 1e6, cachedInput: 1e6, output: 1e6 }
+    const message = { role: 'assistant' as const, text: '', timestamp: '', toolUses: [], tokens, model }
+    return Number(calculateSessionCost({ source, messages: [message], totalTokens: tokens, model } as unknown as Session).toFixed(6))
+  }
+  // 실측 모델명 — 접미사가 붙은 채로 맞아야 한다
+  for (const effort of ['high', 'medium', 'low']) assert.equal(cost(`gemini-4-neon-${effort}`), 18.15)
+  assert.equal(cost('gemini-4-hydrogen-tiered-high'), 9.075)
+  assert.equal(cost('gemini-3.5-flash-lite'), 2.83, 'flash-lite 가 flash 단가로 잡히면 안 된다')
+  assert.equal(cost('gemini-3.5-flash'), 10.65)
+  assert.equal(cost('claude-sonnet-5-5-high'), 12.1)
+  assert.equal(cost('claude-sonnet-5-5-high'), cost('claude-sonnet-5-5', 'claude'))
+  assert.equal(cost('gpt-5.2'), cost('gpt-5.2', 'codex'))
+  assert.equal(cost(undefined), 18.15, '모델명을 모르면 gemini-4-neon 단가')
 })
 
 // === src ↔ cli 정합 =========================================================

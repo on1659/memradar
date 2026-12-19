@@ -1,9 +1,10 @@
 /**
  * styleSignals — AI 협업 스타일 신호 공유 수집기 (단일 소스)
  *
- * 네 파서가 이 모듈 하나를 공유한다:
+ * 다섯 파서가 이 모듈 하나를 공유한다:
  *   Claude — cli/index.mjs:parseClaudeJsonl · src/parser.ts:parseJsonl
  *   Codex  — cli/index.mjs:parseCodexJsonl  · src/providers/codex.ts:parseCodexJsonl
+ *   Gemini — cli/lib/geminiParse.mjs (web · CLI 공용)
  * (usageSignals.mjs / hookExtract.mjs 전례 — cli/index.mjs 가 TypeScript 를 import 할 수
  * 없어 구현은 plain ESM, 인접한 styleSignals.d.mts 가 공유 스키마다.)
  *
@@ -38,8 +39,14 @@ export const RECEIVE_HEAD_CHARS = 150
 /** "질문으로 끝냈나" 는 최종 답 끝 이만큼만 본다 */
 export const ASK_TAIL_CHARS = 200
 
-/** 일을 다른 에이전트에게 넘기는 도구 (Claude · Codex) */
-const AGENT_TOOLS = new Set(['Agent', 'Task', 'Workflow', 'spawn_agent', 'send_message', 'followup_task'])
+/** 일을 다른 에이전트에게 넘기는 도구 (Claude · Codex · Antigravity · Gemini CLI) */
+const AGENT_TOOLS = new Set([
+  'Agent', 'Task', 'Workflow',
+  'spawn_agent', 'send_message', 'followup_task',
+  'invoke_subagent',
+  // Gemini CLI 는 에이전트 이름이 곧 도구 이름이다 (기본 제공 에이전트)
+  'codebase_investigator', 'cli_help', 'generalist',
+])
 /** 앱이 시켜서 부르는 관리용 호출 — 답 뒤에 붙어도 "답으로 끝난 턴" 으로 본다 */
 const isHarnessTool = (name) => name.startsWith('mcp__ccd_') || name === 'ToolSearch' || name === 'SendUserFile'
 
@@ -124,8 +131,9 @@ function codexPrompt(text) {
 /**
  * 세션 1건의 스타일 신호 수집기 — 파서의 raw 라인 루프에서 매 라인 collect(raw) 를 호출한다.
  * Claude 는 isMeta/isSidechain 가드 직후, Codex 는 JSON.parse 직후.
+ * Gemini 는 로그 형식이 둘이라 geminiParse.mjs 가 맞춰 놓은 병합 이전 메시지를 받는다.
  *
- * @param {'claude' | 'codex'} source
+ * @param {'claude' | 'codex' | 'gemini'} source
  */
 export function createStyleSignalCollector(source) {
   const totals = {
@@ -277,10 +285,20 @@ export function createStyleSignalCollector(source) {
     }
   }
 
+  function collectGemini(message) {
+    if (message.role === 'user') {
+      startTurn(message.text)
+      return
+    }
+    addText(message.text)
+    for (const name of message.toolUses) addTool(name)
+  }
+
   return {
     collect(raw) {
       if (!raw || typeof raw !== 'object') return
       if (source === 'codex') collectCodex(raw)
+      else if (source === 'gemini') collectGemini(raw)
       else collectClaude(raw)
     },
 

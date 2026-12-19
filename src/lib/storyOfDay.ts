@@ -101,7 +101,7 @@ export interface DailyCollab {
  *   ① cwd 있으면 extractProject(cwd) (personality.ts 와 동일 규칙 — 프로젝트 키 단일 소스)
  *   ② cwd 없고 Claude 세션 + filePath 있으면 부모 디렉터리명 (~/.claude/projects/{slug}/x.jsonl 구조,
  *      cli/index.mjs handleSessions 의 project slug 와 동일 축 — 경로 구분자 양쪽 처리, node:path 미사용)
- *   ③ Codex 는 filePath 폴백 금지 (날짜 디렉터리라 프로젝트 정보가 아님 — cli/index.mjs 'codex' 상수와 동일 판단)
+ *   ③ Codex·Gemini 는 filePath 폴백 금지 (날짜·대화 ID 디렉터리라 프로젝트 정보가 아님 — cli/index.mjs 'codex' 상수와 동일 판단)
  *   ④ 둘 다 없으면 null — 해당 세션은 프로젝트 집계에 기여하지 않음
  */
 export function sessionProjectKey(session: Session): string | null {

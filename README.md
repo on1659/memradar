@@ -7,10 +7,10 @@
 [![ci](https://github.com/on1659/memradar/actions/workflows/harness.yml/badge.svg)](https://github.com/on1659/memradar/actions/workflows/harness.yml)
 [![community](https://img.shields.io/badge/community-discussions-blue?logo=github)](https://github.com/on1659/memradar/discussions)
 
-Claude Code와 Codex 세션 로그를 로컬에서 시각화·회고하는 웹 도구. 한 줄이면 바로 대시보드가 열리고, 마지막엔 Spotify Wrapped 스타일의 **Code Report**로 자신의 코딩 스타일을 되돌아볼 수 있다.
+Claude Code·Codex·Gemini 세션 로그를 로컬에서 시각화·회고하는 웹 도구. 한 줄이면 바로 대시보드가 열리고, 마지막엔 Spotify Wrapped 스타일의 **Code Report**로 자신의 코딩 스타일을 되돌아볼 수 있다.
 
 - 세션 로그는 **브라우저 안에서만 파싱**된다. 서버 업로드, 계정, 로그인 모두 없음.
-- 지원 로그: `~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`.
+- 지원 로그: `~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`, `~/.gemini` (Antigravity 앱·CLI, Gemini CLI).
 - 웹 URL: https://memradar.vercel.app
 - 커뮤니티: https://github.com/on1659/memradar/discussions — Wrapped 자랑, 사용법 수다, 질문·아이디어 모두 환영.
 
@@ -140,6 +140,7 @@ npx memradar@latest --no-update-check        # npm 호출 전부 생략 (최신 
 |---|---|---|
 | `MEMRADAR_PROJECTS_DIR` | `~/.claude/projects` | Claude 세션 루트 경로 |
 | `MEMRADAR_CODEX_DIR` | `~/.codex/sessions` | Codex 세션 루트 경로 |
+| `MEMRADAR_GEMINI_DIR` | `~/.gemini` | Gemini 로그 루트 경로 (Antigravity 앱·CLI, Gemini CLI) |
 | `MEMRADAR_PORT` | `3939` | 서버 모드 포트 번호 |
 | `MEMRADAR_HOST` | `127.0.0.1` | 서버 바인딩 인터페이스 (`--host` 와 동일) |
 | `MEMRADAR_OUTPUT_HTML` | OS 임시 디렉터리 | `--static` 모드 HTML 저장 경로 |
@@ -154,7 +155,9 @@ npx memradar@latest --no-update-check        # npm 호출 전부 생략 (최신 
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` | ✅ |
 | Codex | `~/.codex/sessions/**/*.jsonl` | ✅ |
-| Gemini CLI / Cursor / Copilot / Aider | — | ⬜ (로드맵 Phase 3) |
+| Gemini — Antigravity 앱·CLI(`agy`) | `~/.gemini/antigravity{,-cli}/brain/<대화 ID>/.system_generated/logs/transcript_full.jsonl` | ✅ |
+| Gemini — Gemini CLI | `~/.gemini/tmp/<프로젝트>/chats/session-*.{json,jsonl}` | ✅ |
+| Cursor / Copilot / Aider | — | ⬜ (로드맵 Phase 3) |
 
 ---
 

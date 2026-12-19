@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { fixtureSessions } from './fixtures/fixtureSessions'
+import { selectSessionFiles } from '../src/lib/sessionFiles'
 
 test.describe('Dashboard loads', () => {
   test.beforeEach(async ({ page }) => {
@@ -337,5 +338,108 @@ test.describe('Session model composition badge', () => {
   test('메시지 사이에 전환 마커를 넣지 않는다', async ({ page }) => {
     await page.locator('span[class*="group/model"]').first().click({ force: true }).catch(() => {})
     await expect(page.getByText(/여기부터|여기서부터/)).toHaveCount(0)
+  })
+})
+
+// Gemini 소스 — Antigravity(앱·CLI)와 Gemini CLI 를 'gemini' 하나로 묶는다
+test.describe('Gemini source', () => {
+  const ID = '00000000-0000-4000-8000-000000000001'
+  const makeSession = (source: 'claude' | 'codex' | 'gemini', model: string, extra: Record<string, unknown> = {}) => ({
+    id: `sess-${source}`,
+    fileName: `sess-${source}.jsonl`,
+    source,
+    startTime: '2026-04-05T14:00:00.000Z',
+    endTime: '2026-04-05T14:10:00.000Z',
+    totalTokens: { input: 1_000_000, output: 1_000_000, cachedInput: 0 },
+    messageCount: { user: 1, assistant: 1 },
+    model,
+    modelResponses: { [model]: 1 },
+    messages: [
+      { role: 'user' as const, text: `${source} 세션 질문`, timestamp: '2026-04-05T14:00:00.000Z', toolUses: [] },
+      { role: 'assistant' as const, text: '답변', timestamp: '2026-04-05T14:01:00.000Z', toolUses: [], model, tokens: { input: 1_000_000, output: 1_000_000 } },
+    ],
+    ...extra,
+  })
+
+  async function open(page: import('@playwright/test').Page, sessions: unknown[]) {
+    await page.addInitScript((value) => {
+      ;(window as Window & { __MEMRADAR_SESSIONS__?: unknown }).__MEMRADAR_SESSIONS__ = value as never
+    }, sessions)
+    await page.goto('/#dashboard', { waitUntil: 'domcontentloaded' })
+  }
+
+  test('필터 칩·배지·토큰 토글·비용·이어하기 명령이 Gemini 로 보인다', async ({ page }) => {
+    await open(page, [
+      makeSession('claude', 'claude-sonnet-5-5'),
+      makeSession('codex', 'gpt-5.2'),
+      makeSession('gemini', 'gemini-4-neon-high', { geminiClient: 'antigravity-cli' }),
+    ])
+
+    const tokenCard = page.locator('.dashboard-card-token')
+    await tokenCard.getByRole('button', { name: 'Gemini', exact: true }).click()
+    await expect(tokenCard.locator('.dashboard-token-source')).toHaveText('Gemini')
+    await expect(tokenCard).toContainText('Claude + Codex + Gemini')
+    await expect(tokenCard).toContainText('$18.00')
+
+    const rows = page.locator('.divide-y.divide-border > button')
+    await expect(rows).toHaveCount(3)
+    await page.getByRole('button', { name: 'Gemini 1', exact: true }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first().getByText('Gemini', { exact: true })).toBeVisible()
+    await expect(rows.first()).not.toContainText('Codex')
+
+    await rows.first().click()
+    await expect(page.getByText('agy --resume sess-gemini')).toBeVisible()
+  })
+
+  test('Antigravity 앱 대화에는 이어하기 명령이 없다', async ({ page }) => {
+    await open(page, [makeSession('gemini', 'gemini-4-neon-high', { geminiClient: 'antigravity' })])
+    await page.locator('.divide-y.divide-border > button').first().click()
+    await expect(page.getByText('세션 ID')).toBeVisible()
+    await expect(page.getByText('대화를 이어갈 수 있습니다')).toHaveCount(0)
+  })
+
+  test('모바일 폭에서 소스 칩과 토글이 화면을 넘치지 않는다', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await open(page, [makeSession('claude', 'claude-sonnet-5-5'), makeSession('codex', 'gpt-5.2'), makeSession('gemini', 'gemini-4-neon-high')])
+    for (const target of [page.locator('.dashboard-token-switch'), page.getByRole('button', { name: 'Gemini 1', exact: true })]) {
+      const box = await target.boundingBox()
+      const card = await target.locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " dashboard-card ")][1]').boundingBox()
+      expect(box && card && box.x >= card.x && box.x + box.width <= card.x + card.width).toBe(true)
+    }
+  })
+
+  test('업로드 파일 선별 — .gemini 에서는 대화 기록만 고른다', () => {
+    const pick = (paths: string[]) =>
+      selectSessionFiles(paths.map((relativePath) => ({ file: { name: relativePath.split('/').pop()! }, relativePath }))).map((c) => c.relativePath)
+    const logs = (root: string) => `.gemini/${root}/brain/${ID}/.system_generated/logs`
+
+    const wanted = [
+      `${logs('antigravity')}/transcript_full.jsonl`,
+      `${logs('antigravity-cli')}/transcript.jsonl`,
+      '.gemini/tmp/my-project/chats/session-a.jsonl',
+      '.gemini/tmp/my-project/chats/session-b.json',
+    ]
+    expect(pick([
+      ...wanted,
+      `${logs('antigravity')}/transcript.jsonl`, // full 이 같은 폴더에 있다
+      `${logs('antigravity')}/chunks/transcript/00000001.jsonl`,
+      `.gemini/antigravity/brain/${ID}/notes.jsonl`,
+      '.gemini/tmp/my-project/chats/session-a.json', // 같은 이름의 jsonl 이 있다
+      '.gemini/tmp/my-project/logs.json',
+      '.gemini/oauth_creds.json',
+      '.gemini/settings.json',
+      '.gemini/config/history.jsonl',
+    ]).sort()).toEqual([...wanted].sort())
+
+    // 하위 폴더만 골라도 같은 규칙
+    expect(pick([`antigravity-cli/brain/${ID}/.system_generated/logs/transcript_full.jsonl`, `antigravity-cli/brain/${ID}/other.jsonl`])).toHaveLength(1)
+    // 낱개 파일 — .json 은 session-*.json 만
+    expect(pick(['rollout.jsonl', 'session-x.json', 'package.json'])).toEqual(['rollout.jsonl', 'session-x.json'])
+    // Claude·Codex 규칙은 그대로
+    expect(pick([
+      '.claude/projects/p/a.jsonl', '.claude/projects/p/subagents/b.jsonl', '.claude/history.jsonl',
+      '.codex/sessions/2026/c.jsonl', '.codex/history.jsonl',
+    ])).toEqual(['.claude/projects/p/a.jsonl', '.codex/sessions/2026/c.jsonl'])
   })
 })

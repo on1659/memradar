@@ -32,6 +32,7 @@ function displayModelLabel(session: Session): string | null {
 }
 import { cleanClaudeText } from './cleanClaudeText'
 import { maskSecrets } from './secretMask'
+import { SOURCE_NAME } from './sources'
 
 // ─── 공통 유틸 ───────────────────────────────────────────────────────────────
 
@@ -258,7 +259,7 @@ function toExportMessages(messages: ParsedMessage[]): ExportMessage[] {
 
 function roleLabel(role: 'user' | 'assistant', source: Session['source']): string {
   if (role === 'user') return 'You'
-  return source === 'codex' ? 'Codex' : 'Claude'
+  return SOURCE_NAME[source]
 }
 
 // ─── 훅 실행 요약 (페이로드-프리) ───────────────────────────────────────────
@@ -372,7 +373,7 @@ export function buildMarkdown(session: Session, messages: ParsedMessage[]): stri
   const exportMessages = toExportMessages(messages)
   const totalMessages = exportMessages.length
 
-  const sourceLabel = session.source === 'codex' ? 'Codex' : 'Claude'
+  const sourceLabel = SOURCE_NAME[session.source]
   const startedAt = session.startTime ? new Date(session.startTime).toLocaleString('ko-KR') : '-'
   const modelLabel = displayModelLabel(session) ?? '-'
 
@@ -464,6 +465,11 @@ html, body {
   color: #7c83ff;
   border-color: rgba(124, 131, 255, 0.35);
   background: rgba(124, 131, 255, 0.1);
+}
+.badge.gemini {
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.35);
+  background: rgba(45, 212, 191, 0.1);
 }
 .badge.model {
   color: #34d399;
@@ -827,15 +833,14 @@ function renderToolCallHtml(call: ToolCall, c: ToolCardClasses): string {
 export function buildHtmlChat(session: Session, messages: ParsedMessage[]): string {
   const title = getSessionTitle(session, messages)
   const exportMessages = toExportMessages(messages)
-  const sourceLabel = session.source === 'codex' ? 'Codex' : 'Claude'
-  const sourceClass = session.source === 'codex' ? 'codex' : 'claude'
+  const sourceLabel = SOURCE_NAME[session.source]
   const startedAt = session.startTime ? new Date(session.startTime).toLocaleString('ko-KR') : '-'
   const modelLabel = displayModelLabel(session)
   const totalMessages = exportMessages.length
 
   const metaParts: string[] = [
     `<span>${escapeHtml(startedAt)}</span>`,
-    `<span class="badge ${sourceClass}">${escapeHtml(sourceLabel)}</span>`,
+    `<span class="badge ${session.source}">${escapeHtml(sourceLabel)}</span>`,
   ]
   if (modelLabel) {
     metaParts.push(`<span class="badge model">${escapeHtml(modelLabel)}</span>`)
@@ -1197,7 +1202,7 @@ const DOC_TOOL_CLASSES: ToolCardClasses = {
 export function buildHtmlMarkdown(session: Session, messages: ParsedMessage[]): string {
   const title = getSessionTitle(session, messages)
   const exportMessages = toExportMessages(messages)
-  const sourceLabel = session.source === 'codex' ? 'Codex' : 'Claude'
+  const sourceLabel = SOURCE_NAME[session.source]
   const startedAt = session.startTime ? new Date(session.startTime).toLocaleString('ko-KR') : '-'
   const modelLabel = displayModelLabel(session) ?? '-'
   const totalMessages = exportMessages.length

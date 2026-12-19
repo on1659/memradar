@@ -100,7 +100,7 @@ export function GrowthSkillCurve({ data }: GrowthSkillCurveProps) {
                   <span className="text-text-bright">
                     {hovered.point.hasClaudeSession
                       ? `${hovered.point.uniqueSkills}${isKorean ? '종' : ''}`
-                      : isKorean ? '— (Codex 월)' : '— (Codex month)'}
+                      : isKorean ? '— (Claude 기록이 없는 달)' : '— (no Claude sessions)'}
                   </span>
                 </div>
               </div>

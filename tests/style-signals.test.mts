@@ -8,7 +8,7 @@
  *
  * 범위:
  *  - cli/lib/styleSignals.mjs 단위 — 요청 경계(origin · uuid 재등장 · Codex 작업 이벤트), 에이전트 호출,
- *    최종 답 판정, 확인/추측, 질문으로 끝내기, 감정을 받아 주기, 자동 실행 세션 제외 (Claude · Codex)
+ *    최종 답 판정, 확인/추측, 질문으로 끝내기, 감정을 받아 주기, 자동 실행 세션 제외 (Claude · Codex), 요청 경계·도구 (Gemini)
  *  - 파서 배선 — parseJsonl · codexProvider.parse 가 styleSignals 를 붙인다
  *  - **src↔cli 정합** — 같은 픽스처에 대해 web 파서와 CLI 파서가 같은 styleSignals 를 낸다.
  *    npx 기본 경로(정적)는 cli/index.mjs 를 쓰므로 갈라지면 화면마다 글자가 달라진다.
@@ -338,6 +338,43 @@ test('앱이 감싼 요청과 질문에 고른 답도 사람의 요청이다', (
 test('스크립트가 돌린 세션(exec)과 에이전트가 띄운 세션은 신호를 내지 않는다', () => {
   assert.equal(collectCodex([meta('exec'), cUser('do it'), cSay('done')]), undefined)
   assert.equal(collectCodex([meta({ subagent: { thread_spawn: { parent_thread_id: 'p' } } }), cUser('do it'), cSay('done')]), undefined)
+})
+
+// === Gemini 수집기 ==========================================================
+console.log('\n[styleSignals 수집기 — Gemini]')
+
+// geminiParse.mjs 가 두 로그 형식을 맞춰 넘기는 병합 이전 메시지
+const gemUser = (text: string) => ({ role: 'user', text, toolUses: [] })
+const gemSay = (text: string, toolUses: string[] = []) => ({ role: 'assistant', text, toolUses })
+
+function collectGemini(messages: unknown[]): SessionStyleSignals | undefined {
+  const collector = createStyleSignalCollector('gemini')
+  for (const message of messages) collector.collect(message)
+  return collector.finalize()
+}
+
+test('Claude·Codex 와 같은 기준으로 요청·최종 답·감정·확인을 센다', () => {
+  const s = collectGemini([
+    gemUser('아 짜증나 또 안 돼'), gemSay('죄송합니다.', ['read_file']), gemSay('고쳤고 테스트도 통과했습니다. 더 볼까요?'),
+    gemUser('목록 정리해줘'), gemSay('아마 이 순서인 것 같습니다.'),
+  ])
+  assert.deepEqual(s, {
+    turns: 2, agentTurns: 0, answers: 2, askEndings: 1, guessAnswers: 1, verifiedAnswers: 1,
+    cuedTurns: 1, cuedReceived: 1,
+    cues: { frustration: [1, 1], joy: [0, 0], thanks: [0, 0], correction: [1, 1], worry: [0, 0] },
+  })
+})
+
+test('한 응답에 글과 도구가 같이 있으면 글이 먼저다 — 답으로 끝난 게 아니다', () => {
+  const s = collectGemini([gemUser('고쳐줘'), gemSay('고칠까요?', ['edit_file'])])
+  assert.equal(s?.turns, 1)
+  assert.equal(s?.answers, 0)
+})
+
+test('Antigravity · Gemini CLI 의 에이전트 호출을 센다', () => {
+  for (const name of ['invoke_subagent', 'codebase_investigator']) {
+    assert.equal(collectGemini([gemUser('조사해줘'), gemSay('', [name]), gemSay('했습니다.')])?.agentTurns, 1, name)
+  }
 })
 
 // === 파서 배선 ==============================================================

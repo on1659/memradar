@@ -3,7 +3,7 @@ import type { ModelResponseCounts } from '../cli/lib/modelAttribution.mjs'
 import type { SessionUsageSignals } from '../cli/lib/usageSignals.mjs'
 import type { SessionStyleSignals } from '../cli/lib/styleSignals.mjs'
 
-export type SessionSource = 'claude' | 'codex'
+export type SessionSource = 'claude' | 'codex' | 'gemini'
 
 // 훅 텔레메트리 스키마의 단일 소스는 cli/lib/hookExtract.d.mts (mjs/TS 경계 계약).
 // src 소비자는 types.ts 를 통해 동일 타입을 쓴다 — 이중 정의 금지.
@@ -103,19 +103,22 @@ export interface Session {
   fileName: string
   filePath?: string
   source: SessionSource
+  /** Gemini 세션을 남긴 프로그램 — 이어하기 명령을 고르는 데 쓴다. 업로드한 Antigravity 파일처럼 알 수 없으면 없다 */
+  geminiClient?: 'antigravity' | 'antigravity-cli' | 'gemini-cli'
   messages: ParsedMessage[]
   startTime: string
   endTime: string
   cwd?: string
   version?: string
   /**
-   * 레거시 표시·폴백용 대표 모델 — Claude 는 처음 만난 모델, Codex 는 마지막 turn_context.
+   * 레거시 표시·폴백용 대표 모델 — Claude 는 처음 만난 모델, Codex 는 마지막 turn_context,
+   * Gemini 는 마지막 응답의 모델.
    * **의미 동결**: 가격 폴백(tokenPricing.ts), export 산출물 3종, 검색 필터가 단일 계약값으로
    * 읽는다. 실제 모델 구성은 modelResponses 를, 최다 모델은 dominantModel() 을 쓸 것.
    */
   model?: string
   /**
-   * 모델별 **응답** 수 (Claude=distinct requestId, Codex=assistant response_item).
+   * 모델별 **응답** 수 (Claude=distinct requestId, Codex=assistant response_item, Gemini=모델 응답 1건).
    * 병합 이전 raw 라인 루프에서 집계되며 `<synthetic>` 은 제외된다.
    * 비어 있으면 필드 자체가 없다 — 소비처는 absent 를 no-data 로 관용 처리하고
    * approximateModelResponses(messages) 로 폴백한다 (서버 모드 파서 갱신 시차·_truncated 세션).

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, SkipForward, X } from 'lucide-react'
 import type { Session, Stats } from '../../types'
 import { computeStats } from '../../parser'
 import { computePersonality, getCodingTimeLabel } from '../../lib/personality'
+import { SESSION_SOURCES } from '../../lib/sources'
 import { buildCollabType16, type CollabType16 } from '../../lib/collabType16'
 import { analyzeUsageTopCategories, getUsageHeadline, USAGE_CATEGORIES } from '../../lib/usageProfile'
 import { applyCalibrationOverUniverse } from '../../lib/personaQuiz'
@@ -41,7 +42,7 @@ export function WrappedView({ sessions, onClose, onOpenPersonaQuiz }: WrappedVie
   const codingTime = useMemo(() => getCodingTimeLabel(stats), [stats])
   // "내 AI" 16유형 — 판정된 AI 만, 주로 쓴 쪽이 먼저. 하나도 없으면 기존 성향(8유형)을 보여 준다
   const aiTypes = useMemo(
-    () => (['claude', 'codex'] as const)
+    () => SESSION_SOURCES
       .map((source) => buildCollabType16(sessions, source))
       .filter((result): result is CollabType16 => result !== null)
       .sort((a, b) => b.answers - a.answers),

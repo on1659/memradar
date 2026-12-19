@@ -56,6 +56,36 @@ const CODEX_MODEL_PRICING: Array<[pattern: RegExp, price: ModelPrice]> = [
   [/^gpt-5$/i,               { input: 1.25,  cacheWrite: 0.125, cacheRead: 0.125, output: 10 }],
 ]
 
+// 모델명을 모를 때의 기본값 — gemini-4-neon 단가
+const DEFAULT_GEMINI_PRICE: ModelPrice = {
+  input: 3,
+  cacheWrite: 3,
+  cacheRead: 0.15,
+  output: 15,
+}
+
+// 출처(2026-12-19 확인): https://aistudio.google.com/docs/pricing · https://cloud.google.com/vertex-ai/generative-ai/pricing
+// 위에서부터 첫 매칭 — 구체적인 이름을 먼저 둔다 (flash-lite → flash).
+// 로그에는 gemini-4-neon-high 처럼 접미사가 붙으므로 끝을 고정하지 않는다. 접미사가 붙어도 단가가 같다는 것은 가정이다 (공식 문서로 확인되지 않음).
+// 3.1 Pro·2.5 Pro 는 요청 입력이 200k 토큰을 넘으면 더 비싸지만, 이 표에는 길이 구간이 없어 200k 이하 단가를 쓴다.
+// 출력 단가는 thinking 을 포함한다. 캐시 쓰기는 별도 요금이 없고 로그에도 없어 입력 단가와 같게 둔다.
+const GEMINI_MODEL_PRICING: Array<[pattern: RegExp, price: ModelPrice]> = [
+  [/^gemini-4-(carbon|argon)/i,            { input: 4,    cacheWrite: 4,    cacheRead: 0.2,   output: 20  }],
+  [/^gemini-4-neon/i,                      { input: 3,    cacheWrite: 3,    cacheRead: 0.15,  output: 15  }],
+  [/^gemini-(4-hydrogen|helium)/i,         { input: 1.5,  cacheWrite: 1.5,  cacheRead: 0.075, output: 7.5 }],
+  [/titanium/i,                            { input: 6,    cacheWrite: 6,    cacheRead: 0.3,   output: 30  }],
+  // 정가 — 2026-12-31 까지는 절반 행사가지만 이 표에 날짜 개념이 없다
+  [/^gemini-3\.[678]-flash/i,              { input: 1.5,  cacheWrite: 1.5,  cacheRead: 0.15,  output: 7.5 }],
+  [/^gemini-3\.5-flash-lite/i,             { input: 0.3,  cacheWrite: 0.3,  cacheRead: 0.03,  output: 2.5 }],
+  [/^gemini-3\.5-flash/i,                  { input: 1.5,  cacheWrite: 1.5,  cacheRead: 0.15,  output: 9   }],
+  [/^gemini-3\.1-flash-lite/i,             { input: 0.25, cacheWrite: 0.25, cacheRead: 0.025, output: 1.5 }],
+  [/^gemini-3\.1-pro/i,                    { input: 2,    cacheWrite: 2,    cacheRead: 0.2,   output: 12  }],
+  [/^gemini-3-flash/i,                     { input: 0.5,  cacheWrite: 0.5,  cacheRead: 0.05,  output: 3   }],
+  [/^gemini-2\.5-pro/i,                    { input: 1.25, cacheWrite: 1.25, cacheRead: 0.125, output: 10  }],
+  [/^gemini-2\.5-flash-lite/i,             { input: 0.1,  cacheWrite: 0.1,  cacheRead: 0.01,  output: 0.4 }],
+  [/^gemini-2\.5-flash/i,                  { input: 0.3,  cacheWrite: 0.3,  cacheRead: 0.03,  output: 2.5 }],
+]
+
 function hexToRgba(hex: string, alpha: number): string {
   const r = parseInt(hex.slice(1, 3), 16)
   const g = parseInt(hex.slice(3, 5), 16)
@@ -65,7 +95,7 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export function getSourceColor(source: SessionSource, theme?: string) {
   const themeId = theme && isThemeId(theme) ? theme : 'dark'
-  const accentId = source === 'claude' ? 'amber' : 'indigo'
+  const accentId = source === 'claude' ? 'amber' : source === 'gemini' ? 'teal' : 'indigo'
   const tone = getAccentTone(themeId, accentId)
   return {
     text: tone.color,
@@ -100,7 +130,18 @@ export function getClaudePrice(modelName?: string): ModelPrice {
   return matched?.[1] || DEFAULT_CLAUDE_PRICE
 }
 
+function getGeminiPrice(modelName?: string): ModelPrice {
+  if (!modelName) return DEFAULT_GEMINI_PRICE
+  // Antigravity 는 다른 회사 모델도 부른다 — 모델 회사의 단가로 계산한다
+  if (/claude/i.test(modelName)) return getClaudePrice(modelName)
+  if (/gpt/i.test(modelName)) return getCodexPrice(modelName)
+
+  const matched = GEMINI_MODEL_PRICING.find(([pattern]) => pattern.test(modelName))
+  return matched?.[1] || DEFAULT_GEMINI_PRICE
+}
+
 function getPrice(source: SessionSource, modelName?: string): ModelPrice {
+  if (source === 'gemini') return getGeminiPrice(modelName)
   return source === 'claude' ? getClaudePrice(modelName) : getCodexPrice(modelName)
 }
 

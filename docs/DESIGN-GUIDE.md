@@ -417,14 +417,14 @@ rounded-full border border-border/70 bg-bg-card px-2 py-0.5 text-[10px] font-med
 ```
 
 **소스/모델 배지 색 (`getSourceColor`):**  
-`src/lib/tokenPricing.ts`의 `getSourceColor(source, theme)`가 현재 테마를 받아 `getAccentTone`으로 색을 결정한다. Claude = amber, Codex = indigo이며 테마별로 명도가 조정된다.
+`src/lib/tokenPricing.ts`의 `getSourceColor(source, theme)`가 현재 테마를 받아 `getAccentTone`으로 색을 결정한다. Claude = amber, Codex = indigo, Gemini = teal이며 테마별로 명도가 조정된다.
 
-| 테마  | indigo (Codex) | amber (Claude) |
-| ----- | -------------- | -------------- |
-| dark  | `#7c83ff`      | `#f59e0b`      |
-| night | `#818cf8`      | `#f59e0b`      |
-| light | `#4338ca`      | `#f59e0b`      |
-| paper | `#4f46e5`      | `#b45309`      |
+| 테마  | indigo (Codex) | amber (Claude) | teal (Gemini) |
+| ----- | -------------- | -------------- | ------------- |
+| dark  | `#7c83ff`      | `#f59e0b`      | `#2dd4bf`     |
+| night | `#818cf8`      | `#f59e0b`      | `#5eead4`     |
+| light | `#4338ca`      | `#f59e0b`      | `#0f766e`     |
+| paper | `#4f46e5`      | `#b45309`      | `#0f766e`     |
 
 모델 배지는 소스 배지와 동일한 색(`sessionSourceColor`)을 그대로 사용한다. opacity 조정 없음.
 
